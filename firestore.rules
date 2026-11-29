@@ -1,0 +1,431 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems &&
+        (val.size() == 0 || (val[0] is string && val[0].size() <= 300));
+    }
+
+    function isValidEntityList(val, maxItems) {
+      return val is list && val.size() <= maxItems &&
+        (val.size() == 0 || val[0] is map);
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.displayName, 1, 80) &&
+        (!('email' in data) || isValidString(data.email, 0, 120)) &&
+        data.currency in ['INR', 'USD', 'EUR', 'GBP'] &&
+        isValidNumber(data.monthlyIncome, 0, 100000000) &&
+        isValidNumber(data.essentialExpensesMonthly, 0, 100000000) &&
+        isValidNumber(data.reservedSavingsMonthly, 0, 100000000) &&
+        isValidNumber(data.contingencyReserve, 0, 100000000) &&
+        isValidNumber(data.monthlyBudgetLimit, 0, 100000000) &&
+        data.aiTone in ['BALANCED', 'STRICT_SAVER', 'EXPLORER'] &&
+        data.notificationsEnabled is bool &&
+        data.privacyRedactSensitive is bool;
+    }
+
+    function isValidUserCollection(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.name, 1, 60) &&
+        data.categoryKey in ['TRAVEL', 'FOOD_RECIPES', 'FASHION_SHOPPING', 'MOVIES', 'STREET_FOOD', 'CUSTOM'] &&
+        isValidString(data.description, 0, 200) &&
+        isValidString(data.customAiInstructions, 0, 500) &&
+        data.coreCollection is bool;
+    }
+
+    function isValidSavedContentItem(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.title, 1, 140) &&
+        isValidString(data.summary, 0, 1500) &&
+        data.sourceType in ['INSTAGRAM_REEL', 'INSTAGRAM_POST', 'LINK', 'IMAGE', 'SCREENSHOT', 'VIDEO', 'TEXT', 'VOICE_NOTE', 'DOCUMENT'] &&
+        isValidString(data.sourceUrl, 0, 500) &&
+        isValidString(data.rawInputText, 0, 3000) &&
+        data.analysisStatus in ['ANALYZED', 'LIMITED_ACCESS', 'FAILED', 'DRAFT'] &&
+        isValidString(data.accessLimitationNote, 0, 400) &&
+        isValidString(data.primaryCollectionId, 1, 128) &&
+        data.primaryCategory in ['TRAVEL', 'FOOD_RECIPES', 'FASHION_SHOPPING', 'MOVIES', 'STREET_FOOD', 'CUSTOM'] &&
+        isValidStringList(data.secondaryCategories, 6) &&
+        isValidStringList(data.tags, 12) &&
+        isValidEntityList(data.entities, 15) &&
+        isValidNumber(data.estimatedCost, 0, 100000000) &&
+        data.costIsEstimate is bool &&
+        isValidString(data.locationName, 0, 160) &&
+        isValidString(data.merchantName, 0, 120) &&
+        isValidString(data.ottOrChannel, 0, 120) &&
+        isValidStringList(data.actionableSteps, 10) &&
+        isValidStringList(data.alternatives, 6) &&
+        isValidStringList(data.ingredients, 30) &&
+        isValidStringList(data.preparationSteps, 25) &&
+        isValidStringList(data.missingInfoNotes, 10) &&
+        data.costBreakdown is map &&
+        isValidString(data.contentHash, 0, 128) &&
+        data.archived is bool;
+    }
+
+    function isValidExpenseRecord(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.title, 1, 120) &&
+        data.category in ['ESSENTIAL', 'TRAVEL', 'FOOD', 'SHOPPING', 'ENTERTAINMENT', 'STREET_FOOD', 'SAVINGS', 'CONTINGENCY', 'OTHER'] &&
+        isValidNumber(data.originalAmount, 0, 100000000) &&
+        isValidNumber(data.discountAmount, 0, 100000000) &&
+        isValidNumber(data.finalAmount, 0, 100000000) &&
+        data.discountAmount <= data.originalAmount &&
+        isValidString(data.appliedCardLabel, 0, 100) &&
+        data.planned is bool &&
+        isValidString(data.linkedItemId, 0, 128) &&
+        isValidString(data.merchantName, 0, 120) &&
+        isValidString(data.note, 0, 300) &&
+        data.expenseDateMillis is int && data.expenseDateMillis >= 0;
+    }
+
+    function isValidCategoryBudget(data, userId) {
+      return data.userId == userId &&
+        data.category in ['ESSENTIAL', 'TRAVEL', 'FOOD', 'SHOPPING', 'ENTERTAINMENT', 'STREET_FOOD', 'SAVINGS', 'CONTINGENCY', 'OTHER'] &&
+        isValidNumber(data.allocatedAmount, 0, 100000000) &&
+        isValidNumber(data.aiRecommendedAmount, 0, 100000000);
+    }
+
+    function isValidSavingsGoal(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.title, 1, 100) &&
+        isValidNumber(data.targetAmount, 1, 100000000) &&
+        isValidNumber(data.savedAmount, 0, 100000000) &&
+        isValidString(data.targetDateLabel, 0, 40);
+    }
+
+    function isValidUserCardVariant(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.bankName, 1, 60) &&
+        isValidString(data.cardVariant, 1, 80) &&
+        data.cardType in ['CREDIT', 'DEBIT'];
+    }
+
+    function isValidLifeCalendarEvent(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.title, 1, 120) &&
+        isValidString(data.category, 1, 40) &&
+        isValidString(data.dateIso, 8, 12) &&
+        isValidString(data.timeSlot, 0, 30) &&
+        isValidString(data.locationName, 0, 140) &&
+        isValidNumber(data.estimatedCost, 0, 100000000) &&
+        isValidString(data.linkedItemId, 0, 128) &&
+        isValidString(data.notes, 0, 300) &&
+        data.completed is bool;
+    }
+
+    // --- USER ROOT PROFILE (PII strictly owner-only) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'currency', 'monthlyIncome',
+          'essentialExpensesMonthly', 'reservedSavingsMonthly', 'contingencyReserve',
+          'monthlyBudgetLimit', 'aiTone', 'notificationsEnabled', 'privacyRedactSensitive',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'email', 'currency', 'monthlyIncome',
+          'essentialExpensesMonthly', 'reservedSavingsMonthly', 'contingencyReserve',
+          'monthlyBudgetLimit', 'aiTone', 'notificationsEnabled', 'privacyRedactSensitive',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'currency', 'monthlyIncome',
+          'essentialExpensesMonthly', 'reservedSavingsMonthly', 'contingencyReserve',
+          'monthlyBudgetLimit', 'aiTone', 'notificationsEnabled', 'privacyRedactSensitive',
+          'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- COLLECTIONS ---
+      match /collections/{collectionId} {
+        allow get: if isOwner(userId) && isValidId(collectionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(collectionId) &&
+          incoming().keys().hasAll([
+            'userId', 'name', 'categoryKey', 'description',
+            'customAiInstructions', 'coreCollection', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'categoryKey', 'description',
+            'customAiInstructions', 'coreCollection', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidUserCollection(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(collectionId) &&
+          isValidUserCollection(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'customAiInstructions', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(collectionId);
+      }
+
+      // --- SAVED CONTENT ITEMS ---
+      match /saved_items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(itemId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'summary', 'sourceType', 'sourceUrl', 'rawInputText',
+            'analysisStatus', 'accessLimitationNote', 'primaryCollectionId', 'primaryCategory',
+            'secondaryCategories', 'tags', 'entities', 'estimatedCost', 'costIsEstimate',
+            'locationName', 'merchantName', 'ottOrChannel', 'actionableSteps', 'alternatives',
+            'ingredients', 'preparationSteps', 'missingInfoNotes', 'costBreakdown',
+            'contentHash', 'archived', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'summary', 'sourceType', 'sourceUrl', 'rawInputText',
+            'analysisStatus', 'accessLimitationNote', 'primaryCollectionId', 'primaryCategory',
+            'secondaryCategories', 'tags', 'entities', 'estimatedCost', 'costIsEstimate',
+            'locationName', 'merchantName', 'ottOrChannel', 'actionableSteps', 'alternatives',
+            'ingredients', 'preparationSteps', 'missingInfoNotes', 'costBreakdown',
+            'contentHash', 'archived', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidSavedContentItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(itemId) &&
+          isValidSavedContentItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'summary', 'sourceUrl', 'rawInputText', 'analysisStatus',
+            'accessLimitationNote', 'primaryCollectionId', 'primaryCategory',
+            'secondaryCategories', 'tags', 'entities', 'estimatedCost', 'costIsEstimate',
+            'locationName', 'merchantName', 'ottOrChannel', 'actionableSteps', 'alternatives',
+            'ingredients', 'preparationSteps', 'missingInfoNotes', 'costBreakdown',
+            'archived', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // --- EXPENSES (PLANNED & ACTUAL) ---
+      match /expenses/{expenseId} {
+        allow get: if isOwner(userId) && isValidId(expenseId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'category', 'originalAmount', 'discountAmount',
+            'finalAmount', 'appliedCardLabel', 'planned', 'linkedItemId',
+            'merchantName', 'note', 'expenseDateMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'category', 'originalAmount', 'discountAmount',
+            'finalAmount', 'appliedCardLabel', 'planned', 'linkedItemId',
+            'merchantName', 'note', 'expenseDateMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidExpenseRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          isValidExpenseRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'originalAmount', 'discountAmount', 'finalAmount',
+            'appliedCardLabel', 'planned', 'merchantName', 'note', 'expenseDateMillis', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(expenseId);
+      }
+
+      // --- CATEGORY BUDGETS ---
+      match /budgets/{budgetId} {
+        allow get: if isOwner(userId) && isValidId(budgetId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(budgetId) &&
+          incoming().keys().hasAll([
+            'userId', 'category', 'allocatedAmount', 'aiRecommendedAmount', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'category', 'allocatedAmount', 'aiRecommendedAmount', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidCategoryBudget(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(budgetId) &&
+          isValidCategoryBudget(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'allocatedAmount', 'aiRecommendedAmount', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(budgetId);
+      }
+
+      // --- SAVINGS GOALS ---
+      match /savings_goals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(goalId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'targetAmount', 'savedAmount', 'targetDateLabel', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'targetAmount', 'savedAmount', 'targetDateLabel', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidSavingsGoal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(goalId) &&
+          isValidSavingsGoal(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'targetAmount', 'savedAmount', 'targetDateLabel', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      // --- SAVED BANK CARD VARIANTS (NO SENSITIVE CARD DATA) ---
+      match /cards/{cardId} {
+        allow get: if isOwner(userId) && isValidId(cardId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(cardId) &&
+          incoming().keys().hasAll([
+            'userId', 'bankName', 'cardVariant', 'cardType', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'bankName', 'cardVariant', 'cardType', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidUserCardVariant(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(cardId) &&
+          isValidUserCardVariant(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'bankName', 'cardVariant', 'cardType', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(cardId);
+      }
+
+      // --- PERSONAL LIFE CALENDAR EVENTS ---
+      match /calendar_events/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(eventId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'category', 'dateIso', 'timeSlot', 'locationName',
+            'estimatedCost', 'linkedItemId', 'notes', 'completed', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'category', 'dateIso', 'timeSlot', 'locationName',
+            'estimatedCost', 'linkedItemId', 'notes', 'completed', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidLifeCalendarEvent(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(eventId) &&
+          isValidLifeCalendarEvent(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'dateIso', 'timeSlot', 'locationName',
+            'estimatedCost', 'notes', 'completed', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+    }
+  }
+}

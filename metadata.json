@@ -1,0 +1,6 @@
+{
+  "name": "Trove",
+  "description": "AI-powered lifestyle organizer and smart spending assistant that transforms saved social media content into organized collections, actionable plans, instant card discounts, and budget-smart real-world experiences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

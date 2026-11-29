@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, financial baseline settings, currency, and AI/privacy preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User email address." },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR", "GBP"], "description": "Preferred display currency, defaults to INR." },
+        "monthlyIncome": { "type": "number", "description": "Monthly available income." },
+        "essentialExpensesMonthly": { "type": "number", "description": "Committed monthly essential expenses." },
+        "reservedSavingsMonthly": { "type": "number", "description": "Reserved monthly savings." },
+        "contingencyReserve": { "type": "number", "description": "Emergency and contingency reserve." },
+        "monthlyBudgetLimit": { "type": "number", "description": "Overall monthly spending budget target." },
+        "aiTone": { "type": "string", "enum": ["BALANCED", "STRICT_SAVER", "EXPLORER"], "description": "AI recommendation style." },
+        "notificationsEnabled": { "type": "boolean", "description": "Whether budget and plan reminders are enabled." },
+        "privacyRedactSensitive": { "type": "boolean", "description": "Whether sensitive details are redacted before AI analysis." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "currency",
+        "monthlyIncome",
+        "essentialExpensesMonthly",
+        "reservedSavingsMonthly",
+        "contingencyReserve",
+        "monthlyBudgetLimit",
+        "aiTone",
+        "notificationsEnabled",
+        "privacyRedactSensitive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserCollection": {
+      "title": "UserCollection",
+      "description": "Core or custom AI-organized lifestyle collection with optional custom AI extraction instructions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryKey": {
+          "type": "string",
+          "enum": ["TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "CUSTOM"]
+        },
+        "description": { "type": "string" },
+        "customAiInstructions": { "type": "string" },
+        "coreCollection": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "categoryKey",
+        "description",
+        "customAiInstructions",
+        "coreCollection",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedContentItem": {
+      "title": "SavedContentItem",
+      "description": "Imported social media reel, post, link, image, text, or voice note with multi-entity AI extraction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "sourceType": {
+          "type": "string",
+          "enum": ["INSTAGRAM_REEL", "INSTAGRAM_POST", "LINK", "IMAGE", "SCREENSHOT", "VIDEO", "TEXT", "VOICE_NOTE", "DOCUMENT"]
+        },
+        "sourceUrl": { "type": "string" },
+        "rawInputText": { "type": "string" },
+        "analysisStatus": {
+          "type": "string",
+          "enum": ["ANALYZED", "LIMITED_ACCESS", "FAILED", "DRAFT"]
+        },
+        "accessLimitationNote": { "type": "string" },
+        "primaryCollectionId": { "type": "string" },
+        "primaryCategory": {
+          "type": "string",
+          "enum": ["TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "CUSTOM"]
+        },
+        "secondaryCategories": { "type": "array" },
+        "tags": { "type": "array" },
+        "entities": { "type": "array" },
+        "estimatedCost": { "type": "number" },
+        "costIsEstimate": { "type": "boolean" },
+        "locationName": { "type": "string" },
+        "merchantName": { "type": "string" },
+        "ottOrChannel": { "type": "string" },
+        "actionableSteps": { "type": "array" },
+        "alternatives": { "type": "array" },
+        "ingredients": { "type": "array" },
+        "preparationSteps": { "type": "array" },
+        "missingInfoNotes": { "type": "array" },
+        "costBreakdown": { "type": "object" },
+        "contentHash": { "type": "string" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "summary",
+        "sourceType",
+        "sourceUrl",
+        "rawInputText",
+        "analysisStatus",
+        "accessLimitationNote",
+        "primaryCollectionId",
+        "primaryCategory",
+        "secondaryCategories",
+        "tags",
+        "entities",
+        "estimatedCost",
+        "costIsEstimate",
+        "locationName",
+        "merchantName",
+        "ottOrChannel",
+        "actionableSteps",
+        "alternatives",
+        "ingredients",
+        "preparationSteps",
+        "missingInfoNotes",
+        "costBreakdown",
+        "contentHash",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Planned or confirmed actual expense record with instant card discount tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "SAVINGS", "CONTINGENCY", "OTHER"]
+        },
+        "originalAmount": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "finalAmount": { "type": "number" },
+        "appliedCardLabel": { "type": "string" },
+        "planned": { "type": "boolean" },
+        "linkedItemId": { "type": "string" },
+        "merchantName": { "type": "string" },
+        "note": { "type": "string" },
+        "expenseDateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "originalAmount",
+        "discountAmount",
+        "finalAmount",
+        "appliedCardLabel",
+        "planned",
+        "linkedItemId",
+        "merchantName",
+        "note",
+        "expenseDateMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CategoryBudget": {
+      "title": "CategoryBudget",
+      "description": "Category-wise monthly budget and editable AI allocation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "SAVINGS", "CONTINGENCY", "OTHER"]
+        },
+        "allocatedAmount": { "type": "number" },
+        "aiRecommendedAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "category",
+        "allocatedAmount",
+        "aiRecommendedAmount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "User savings goal with target and progress tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "savedAmount": { "type": "number" },
+        "targetDateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "targetAmount",
+        "savedAmount",
+        "targetDateLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserCardVariant": {
+      "title": "UserCardVariant",
+      "description": "Bank card variant metadata for instant checkout discount discovery (never stores card number, CVV, PIN, or OTP).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "bankName": { "type": "string" },
+        "cardVariant": { "type": "string" },
+        "cardType": { "type": "string", "enum": ["CREDIT", "DEBIT"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "bankName",
+        "cardVariant",
+        "cardType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LifeCalendarEvent": {
+      "title": "LifeCalendarEvent",
+      "description": "Personal life calendar activity plan with budget and schedule conflict metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "dateIso": { "type": "string" },
+        "timeSlot": { "type": "string" },
+        "locationName": { "type": "string" },
+        "estimatedCost": { "type": "number" },
+        "linkedItemId": { "type": "string" },
+        "notes": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "dateIso",
+        "timeSlot",
+        "locationName",
+        "estimatedCost",
+        "linkedItemId",
+        "notes",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile and financial baseline settings."
+    },
+    "/users/{userId}/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/UserCollection" },
+      "description": "Core and custom AI-organized lifestyle collections."
+    },
+    "/users/{userId}/saved_items/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedContentItem" },
+      "description": "Imported reels, links, screenshots, notes, and AI-extracted multi-entity items."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Planned and actual expenses with instant card discount breakdowns."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/CategoryBudget" },
+      "description": "Category-wise monthly budgets and AI-recommended allocations."
+    },
+    "/users/{userId}/savings_goals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Personal savings goals."
+    },
+    "/users/{userId}/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/UserCardVariant" },
+      "description": "Saved bank card variants for instant checkout discount matching."
+    },
+    "/users/{userId}/calendar_events/{eventId}": {
+      "schema": { "$ref": "#/entities/LifeCalendarEvent" },
+      "description": "Personal life calendar entries linked to lifestyle plans."
+    }
+  }
+}
