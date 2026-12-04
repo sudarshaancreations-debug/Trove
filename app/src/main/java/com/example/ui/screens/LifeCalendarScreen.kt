@@ -23,8 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -34,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -51,7 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,39 +62,39 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.TroveNotificationHelper
 import com.example.data.domain.FinancialEngine
+import com.example.data.model.ActionablePlanResult
+import com.example.data.model.ActionablePlanType
 import com.example.data.model.CoreCategory
+import com.example.data.model.ExpenseRecord
 import com.example.data.model.LifeCalendarEvent
 import com.example.ui.components.ElectricLemonButton
 import com.example.ui.components.PorcelainCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.openExternalCalendarInsert
 import com.example.ui.components.openGoogleMapsSearch
-import com.example.ui.theme.DeepPlum
-import com.example.ui.theme.ElectricLemonSoft
-import com.example.ui.theme.HeatherSoft
-import com.example.ui.theme.MutedPlum
-import com.example.ui.theme.PorcelainBeige
-import com.example.ui.theme.PorcelainCard
-import com.example.ui.theme.RoyalAmethyst
-import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SageSuccess
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.TerracottaAlert
-import com.example.ui.theme.TerracottaSoft
+import com.example.ui.theme.LocalTroveColors
+import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.TroveDashboardState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LifeCalendarScreen(
     state: TroveDashboardState,
+    planBuilderState: AiTaskState<ActionablePlanResult>,
     onBack: () -> Unit,
+    onGeneratePlan: (ActionablePlanType, String) -> Unit,
+    onClearGeneratedPlan: () -> Unit,
     onAddEvent: (LifeCalendarEvent) -> Unit,
+    onAddPlannedExpense: (ExpenseRecord) -> Unit,
     onToggleCompleted: (String, Boolean) -> Unit,
     onDeleteEvent: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val tc = LocalTroveColors.current
     val currency = state.profile.currency
     var showAddDialog by remember { mutableStateOf(false) }
+    var selectedPlanType by remember { mutableStateOf(ActionablePlanType.TRIP) }
+    var planGoalInput by remember { mutableStateOf("") }
 
     BackHandler(onBack = onBack)
 
@@ -102,7 +105,7 @@ fun LifeCalendarScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(PorcelainBeige),
+            .background(tc.canvas),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -113,20 +116,285 @@ fun LifeCalendarScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("calendar_back_button")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = DeepPlum)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = tc.inkPrimary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Personal Life Calendar",
+                        text = "Plans & Life Calendar",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = DeepPlum,
+                        color = tc.inkPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Budget-aware plans with conflict & reminder checks",
+                        text = "AI plan studio + budget-aware schedule & conflict checks",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MutedPlum
+                        color = tc.inkMuted
                     )
+                }
+            }
+        }
+
+        // AI Actionable Plan Studio (Trips, Shopping Lists, Meals, Routines, Budgets)
+        item {
+            PorcelainCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = tc.accentPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "AI Plan Studio",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tc.inkPrimary
+                        )
+                    }
+                    if (planBuilderState is AiTaskState.Success || planBuilderState is AiTaskState.Error) {
+                        TextButton(onClick = onClearGeneratedPlan) {
+                            Text("Clear", color = tc.accentPrimary)
+                        }
+                    }
+                }
+                Text(
+                    text = "Turn your saved ideas and ${FinancialEngine.formatCurrency(state.safeToSpend.safeToSpend, currency)} Safe-to-Spend into an actionable checklist.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tc.inkMuted
+                )
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ActionablePlanType.entries.forEach { type ->
+                        FilterChip(
+                            selected = selectedPlanType == type,
+                            onClick = { selectedPlanType = type },
+                            label = { Text(type.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = tc.accentPrimary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                containerColor = tc.card,
+                                labelColor = tc.inkPrimary
+                            ),
+                            modifier = Modifier.testTag("plan_type_${type.key.lowercase()}")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = planGoalInput,
+                    onValueChange = { planGoalInput = it },
+                    label = { Text("Goal or preferences (optional)") },
+                    placeholder = { Text(selectedPlanType.promptHint) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("plan_goal_input")
+                )
+                Spacer(Modifier.height(10.dp))
+                ElectricLemonButton(
+                    text = if (planBuilderState is AiTaskState.Loading) "Building ${selectedPlanType.label}..." else "Generate ${selectedPlanType.label} with Gemini",
+                    icon = Icons.Filled.AutoAwesome,
+                    enabled = planBuilderState !is AiTaskState.Loading,
+                    onClick = { onGeneratePlan(selectedPlanType, planGoalInput) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("generate_plan_button")
+                )
+
+                when (planBuilderState) {
+                    is AiTaskState.Idle -> Unit
+
+                    is AiTaskState.Loading -> {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                color = tc.accentPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Synthesizing your saved collections & budget...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tc.inkMuted
+                            )
+                        }
+                    }
+
+                    is AiTaskState.Error -> {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            color = tc.alertSoft,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = planBuilderState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tc.alert,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
+                    is AiTaskState.Success -> {
+                        val plan = planBuilderState.data
+                        val resolvedType = ActionablePlanType.entries.firstOrNull { it.key == plan.planType }
+                            ?: selectedPlanType
+                        Spacer(Modifier.height(14.dp))
+                        Surface(
+                            color = tc.card,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, tc.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = plan.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = tc.inkPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (plan.estimatedCost > 0) {
+                                        Spacer(Modifier.width(8.dp))
+                                        StatusPill(
+                                            text = "Est. ${FinancialEngine.formatCurrency(plan.estimatedCost, currency)}",
+                                            backgroundColor = tc.lemonSoft,
+                                            contentColor = if (tc.isDark) tc.lemon else tc.lemonInk
+                                        )
+                                    }
+                                }
+                                if (plan.summary.isNotBlank()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = plan.summary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tc.inkMuted
+                                    )
+                                }
+                                if (plan.checklistSteps.isNotEmpty()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(
+                                        text = "Actionable Steps",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = tc.accentPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    plan.checklistSteps.forEachIndexed { idx, step ->
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            modifier = Modifier.padding(vertical = 2.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.CheckCircle,
+                                                contentDescription = null,
+                                                tint = tc.success,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "${idx + 1}. $step",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = tc.inkPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                                if (plan.budgetNote.isNotBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Surface(
+                                        color = tc.accentSoft,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = plan.budgetNote,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tc.inkPrimary,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            val compactNotes = plan.checklistSteps
+                                                .take(3)
+                                                .joinToString(" • ")
+                                                .take(280)
+                                            onAddEvent(
+                                                LifeCalendarEvent(
+                                                    title = plan.title,
+                                                    category = resolvedType.coreCategory.key,
+                                                    dateIso = plan.suggestedDateIso.ifBlank { FinancialEngine.todayIso() },
+                                                    timeSlot = "10:00",
+                                                    locationName = plan.locationName,
+                                                    estimatedCost = plan.estimatedCost,
+                                                    notes = compactNotes.ifBlank { plan.summary.take(280) }
+                                                )
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = tc.accentPrimary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.testTag("save_generated_plan_calendar")
+                                    ) {
+                                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Save to Calendar")
+                                    }
+                                    if (plan.estimatedCost > 0) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onAddPlannedExpense(
+                                                    ExpenseRecord(
+                                                        title = plan.title,
+                                                        category = resolvedType.coreCategory.expenseCategory,
+                                                        originalAmount = plan.estimatedCost,
+                                                        discountAmount = 0.0,
+                                                        finalAmount = plan.estimatedCost,
+                                                        planned = true,
+                                                        note = "Generated via Trove AI Plan Studio"
+                                                    )
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, tc.accentPrimary),
+                                            modifier = Modifier.testTag("save_generated_plan_expense")
+                                        ) {
+                                            Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = tc.accentPrimary, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Log Planned Expense", color = tc.accentPrimary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -141,49 +409,54 @@ fun LifeCalendarScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Scheduled Plans Total", style = MaterialTheme.typography.labelMedium, color = MutedPlum)
+                        Text("Scheduled Plans Total", style = MaterialTheme.typography.labelMedium, color = tc.inkMuted)
                         Text(
                             text = FinancialEngine.formatCurrency(upcomingBudgetTotal, currency),
                             style = MaterialTheme.typography.headlineMedium,
-                            color = DeepPlum,
+                            color = tc.inkPrimary,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     StatusPill(
                         text = if (fitsBudget) "Within Safe-to-Spend" else "Exceeds Safe-to-Spend",
-                        backgroundColor = if (fitsBudget) SageSoft else TerracottaSoft,
-                        contentColor = if (fitsBudget) SageSuccess else TerracottaAlert
+                        backgroundColor = if (fitsBudget) tc.successSoft else tc.alertSoft,
+                        contentColor = if (fitsBudget) tc.success else tc.alert
                     )
                 }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusPill(
                         text = "${upcoming.size} upcoming",
-                        backgroundColor = HeatherSoft,
-                        contentColor = RoyalAmethyst
+                        backgroundColor = tc.accentSoft,
+                        contentColor = tc.accentPrimary
                     )
                     StatusPill(
                         text = "${completed.size} completed",
-                        backgroundColor = PorcelainCard,
-                        contentColor = MutedPlum
+                        backgroundColor = tc.card,
+                        contentColor = tc.inkMuted
                     )
                     if (state.calendarConflictIds.isNotEmpty()) {
                         StatusPill(
                             text = "${state.calendarConflictIds.size} conflict(s)",
-                            backgroundColor = TerracottaSoft,
-                            contentColor = TerracottaAlert
+                            backgroundColor = tc.alertSoft,
+                            contentColor = tc.alert
                         )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                ElectricLemonButton(
-                    text = "Add New Plan",
-                    icon = Icons.Filled.Add,
+                OutlinedButton(
                     onClick = { showAddDialog = true },
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, tc.accentPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("calendar_add_plan_button")
-                )
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = tc.accentPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Manual Plan", color = tc.accentPrimary, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
@@ -192,19 +465,19 @@ fun LifeCalendarScreen(
             Text(
                 text = "Upcoming Plans (${upcoming.size})",
                 style = MaterialTheme.typography.titleLarge,
-                color = DeepPlum
+                color = tc.inkPrimary
             )
         }
 
         if (upcoming.isEmpty()) {
             item {
                 PorcelainCard(modifier = Modifier.fillMaxWidth(), onClick = { showAddDialog = true }) {
-                    Text("No upcoming plans yet.", style = MaterialTheme.typography.titleSmall, color = DeepPlum)
+                    Text("No upcoming plans yet.", style = MaterialTheme.typography.titleSmall, color = tc.inkPrimary)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Schedule trips, movie nights, recipes, or street food trails to see automatic time-conflict and Safe-to-Spend checks.",
+                        text = "Generate a plan above or schedule trips, meals, shopping, or routines to see automatic time-conflict and Safe-to-Spend checks.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MutedPlum
+                        color = tc.inkMuted
                     )
                 }
             }
@@ -241,7 +514,7 @@ fun LifeCalendarScreen(
                 Text(
                     text = "Completed (${completed.size})",
                     style = MaterialTheme.typography.titleLarge,
-                    color = MutedPlum
+                    color = tc.inkMuted
                 )
             }
             items(completed, key = { it.id }) { evt ->
@@ -284,10 +557,11 @@ private fun CalendarEventCard(
     onSendReminder: () -> Unit
 ) {
     val context = LocalContext.current
+    val tc = LocalTroveColors.current
     Surface(
-        color = PorcelainCard,
+        color = tc.card,
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(if (hasConflict) 1.5.dp else 1.dp, if (hasConflict) TerracottaAlert else SandBorder),
+        border = BorderStroke(if (hasConflict) 1.5.dp else 1.dp, if (hasConflict) tc.alert else tc.border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -295,7 +569,7 @@ private fun CalendarEventCard(
                 Checkbox(
                     checked = event.completed,
                     onCheckedChange = onToggleCompleted,
-                    colors = CheckboxDefaults.colors(checkedColor = RoyalAmethyst)
+                    colors = CheckboxDefaults.colors(checkedColor = tc.accentPrimary)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
@@ -306,11 +580,11 @@ private fun CalendarEventCard(
                         Text(
                             text = event.title,
                             style = MaterialTheme.typography.titleMedium,
-                            color = DeepPlum,
+                            color = tc.inkPrimary,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete plan", tint = TerracottaAlert, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete plan", tint = tc.alert, modifier = Modifier.size(18.dp))
                         }
                     }
                     Text(
@@ -320,7 +594,7 @@ private fun CalendarEventCard(
                             if (event.locationName.isNotBlank()) append(" · ${event.locationName}")
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MutedPlum
+                        color = tc.inkMuted
                     )
                     Spacer(Modifier.height(6.dp))
                     FlowRow(
@@ -329,27 +603,27 @@ private fun CalendarEventCard(
                     ) {
                         StatusPill(
                             text = CoreCategory.fromKey(event.category).displayName,
-                            backgroundColor = HeatherSoft,
-                            contentColor = RoyalAmethyst
+                            backgroundColor = tc.accentSoft,
+                            contentColor = tc.accentPrimary
                         )
                         if (event.estimatedCost > 0) {
                             StatusPill(
                                 text = "Est. ${FinancialEngine.formatCurrency(event.estimatedCost, currency)}",
-                                backgroundColor = ElectricLemonSoft,
-                                contentColor = DeepPlum
+                                backgroundColor = tc.lemonSoft,
+                                contentColor = if (tc.isDark) tc.lemon else tc.lemonInk
                             )
                         }
                         if (hasConflict) {
                             StatusPill(
                                 text = "Time Conflict",
-                                backgroundColor = TerracottaSoft,
-                                contentColor = TerracottaAlert
+                                backgroundColor = tc.alertSoft,
+                                contentColor = tc.alert
                             )
                         }
                     }
                     if (event.notes.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
-                        Text(event.notes, style = MaterialTheme.typography.bodySmall, color = MutedPlum)
+                        Text(event.notes, style = MaterialTheme.typography.bodySmall, color = tc.inkMuted)
                     }
                     if (!event.completed) {
                         Spacer(Modifier.height(10.dp))
@@ -370,9 +644,9 @@ private fun CalendarEventCard(
                                 shape = RoundedCornerShape(50),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp), tint = RoyalAmethyst)
+                                Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp), tint = tc.accentPrimary)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Export Calendar", color = RoyalAmethyst, style = MaterialTheme.typography.labelSmall)
+                                Text("Export Calendar", color = tc.accentPrimary, style = MaterialTheme.typography.labelSmall)
                             }
                             if (event.locationName.isNotBlank()) {
                                 OutlinedButton(
@@ -380,9 +654,9 @@ private fun CalendarEventCard(
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(15.dp), tint = DeepPlum)
+                                    Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(15.dp), tint = tc.inkPrimary)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Maps", color = DeepPlum, style = MaterialTheme.typography.labelSmall)
+                                    Text("Maps", color = tc.inkPrimary, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             if (notificationsEnabled) {
@@ -391,9 +665,9 @@ private fun CalendarEventCard(
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp), tint = RoyalAmethyst)
+                                    Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp), tint = tc.accentPrimary)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Remind", color = RoyalAmethyst, style = MaterialTheme.typography.labelSmall)
+                                    Text("Remind", color = tc.accentPrimary, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -403,12 +677,12 @@ private fun CalendarEventCard(
             if (hasConflict) {
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = TerracottaAlert, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = tc.alert, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = "Overlaps with another plan on ${event.dateIso} at ${event.timeSlot}.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TerracottaAlert
+                        color = tc.alert
                     )
                 }
             }
@@ -423,6 +697,7 @@ private fun AddCalendarPlanDialog(
     onDismiss: () -> Unit,
     onSave: (LifeCalendarEvent) -> Unit
 ) {
+    val tc = LocalTroveColors.current
     var title by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(CoreCategory.TRAVEL) }
     var dateIso by remember { mutableStateOf(FinancialEngine.todayIso()) }
@@ -433,7 +708,7 @@ private fun AddCalendarPlanDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Life Calendar Plan", color = DeepPlum) },
+        title = { Text("New Life Calendar Plan", color = tc.inkPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -443,7 +718,7 @@ private fun AddCalendarPlanDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Category", style = MaterialTheme.typography.labelMedium, color = DeepPlum)
+                Text("Category", style = MaterialTheme.typography.labelMedium, color = tc.inkPrimary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     CoreCategory.entries.forEach { cat ->
                         FilterChip(
@@ -451,8 +726,8 @@ private fun AddCalendarPlanDialog(
                             onClick = { selectedCategory = cat },
                             label = { Text(cat.displayName) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = RoyalAmethyst,
-                                selectedLabelColor = Color.White
+                                selectedContainerColor = tc.accentPrimary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                             )
                         )
                     }
@@ -516,7 +791,10 @@ private fun AddCalendarPlanDialog(
                         )
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalAmethyst)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tc.accentPrimary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
             ) { Text("Save Plan") }
         },
         dismissButton = {

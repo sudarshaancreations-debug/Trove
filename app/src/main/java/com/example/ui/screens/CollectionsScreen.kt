@@ -86,22 +86,21 @@ import com.example.ui.components.openExternalCalendarInsert
 import com.example.ui.components.openExternalUrl
 import com.example.ui.components.openGoogleMapsDirections
 import com.example.ui.components.openGoogleMapsSearch
-import com.example.ui.theme.AmberEstimate
-import com.example.ui.theme.AmberSoft
-import com.example.ui.theme.DeepPlum
-import com.example.ui.theme.ElectricLemon
-import com.example.ui.theme.ElectricLemonSoft
-import com.example.ui.theme.HeatherSoft
-import com.example.ui.theme.MutedPlum
-import com.example.ui.theme.PorcelainBeige
-import com.example.ui.theme.PorcelainCard
-import com.example.ui.theme.PorcelainSurface
-import com.example.ui.theme.RoyalAmethyst
-import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SageSuccess
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.TerracottaAlert
-import com.example.ui.theme.TerracottaSoft
+import com.example.ui.theme.adaptive.AmberEstimate
+import com.example.ui.theme.adaptive.AmberSoft
+import com.example.ui.theme.adaptive.DeepPlum
+import com.example.ui.theme.adaptive.ElectricLemonSoft
+import com.example.ui.theme.adaptive.HeatherSoft
+import com.example.ui.theme.adaptive.MutedPlum
+import com.example.ui.theme.adaptive.PorcelainBeige
+import com.example.ui.theme.adaptive.PorcelainCard
+import com.example.ui.theme.adaptive.PorcelainSurface
+import com.example.ui.theme.adaptive.RoyalAmethyst
+import com.example.ui.theme.adaptive.SageSoft
+import com.example.ui.theme.adaptive.SageSuccess
+import com.example.ui.theme.adaptive.SandBorder
+import com.example.ui.theme.adaptive.TerracottaAlert
+import com.example.ui.theme.adaptive.TerracottaSoft
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.TroveDashboardState
 
@@ -723,7 +722,7 @@ private fun SavedItemDetailView(
                                 if (isRetryingAnalysis) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.onPrimary,
                                         strokeWidth = 2.dp
                                     )
                                 } else {

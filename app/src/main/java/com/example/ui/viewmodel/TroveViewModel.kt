@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.domain.FinancialEngine
+import com.example.data.model.ActionablePlanResult
+import com.example.data.model.ActionablePlanType
 import com.example.data.model.AiAnalysisDraft
 import com.example.data.model.CategoryBudget
 import com.example.data.model.ContingencyPlanResult
@@ -26,6 +28,7 @@ import com.example.data.model.UserProfile
 import com.example.data.repository.AttachedBinaryFile
 import com.example.data.repository.GeminiAiService
 import com.example.data.repository.TroveRepository
+import com.example.ui.screens.auth.RegistrationProfileDraft
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -84,7 +87,8 @@ class TroveViewModel(
     private val aiService: GeminiAiService,
     val currentUserId: String,
     initialDisplayName: String,
-    initialEmail: String
+    initialEmail: String,
+    registrationDraft: RegistrationProfileDraft? = null
 ) : ViewModel() {
 
     private val _streamError = MutableStateFlow<String?>(null)
@@ -110,6 +114,9 @@ class TroveViewModel(
     private val _categoryActionState = MutableStateFlow<AiTaskState<String>>(AiTaskState.Idle)
     val categoryActionState: StateFlow<AiTaskState<String>> = _categoryActionState.asStateFlow()
 
+    private val _planBuilderState = MutableStateFlow<AiTaskState<ActionablePlanResult>>(AiTaskState.Idle)
+    val planBuilderState: StateFlow<AiTaskState<ActionablePlanResult>> = _planBuilderState.asStateFlow()
+
     private val _retryingItemId = MutableStateFlow<String?>(null)
     val retryingItemId: StateFlow<String?> = _retryingItemId.asStateFlow()
 
@@ -118,10 +125,32 @@ class TroveViewModel(
             repository.ensureUserInitialized(
                 uid = currentUserId,
                 displayName = initialDisplayName,
-                email = initialEmail
+                email = initialEmail,
+                registrationDraft = registrationDraft
             ).onFailure { err ->
                 _streamError.value = err.localizedMessage ?: "Failed to initialize workspace."
             }
+        }
+    }
+
+    fun generateActionablePlan(planType: ActionablePlanType, userGoal: String) {
+        val state = dashboardState.value
+        viewModelScope.launch {
+            _planBuilderState.value = AiTaskState.Loading
+            aiService.generateActionablePlan(
+                planType = planType,
+                userGoal = userGoal.trim(),
+                items = state.savedItems,
+                safeToSpend = state.safeToSpend.safeToSpend,
+                currency = state.profile.currency
+            ).fold(
+                onSuccess = { _planBuilderState.value = AiTaskState.Success(it) },
+                onFailure = { err ->
+                    _planBuilderState.value = AiTaskState.Error(
+                        err.localizedMessage ?: "Could not generate plan. Please try again."
+                    )
+                }
+            )
         }
     }
 
@@ -228,6 +257,10 @@ class TroveViewModel(
 
     fun resetCategoryActionState() {
         _categoryActionState.value = AiTaskState.Idle
+    }
+
+    fun clearPlanBuilderState() {
+        _planBuilderState.value = AiTaskState.Idle
     }
 
     // --- AI OPERATIONS ---

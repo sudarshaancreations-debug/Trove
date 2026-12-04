@@ -79,23 +79,23 @@ import com.example.ui.components.PorcelainCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TroveTab
 import com.example.ui.components.openGoogleMapsSearch
-import com.example.ui.theme.AmberEstimate
-import com.example.ui.theme.AmberSoft
-import com.example.ui.theme.DeepPlum
-import com.example.ui.theme.ElectricLemon
-import com.example.ui.theme.ElectricLemonSoft
-import com.example.ui.theme.HeatherPurple
-import com.example.ui.theme.HeatherSoft
-import com.example.ui.theme.MutedPlum
-import com.example.ui.theme.PorcelainBeige
-import com.example.ui.theme.PorcelainCard
-import com.example.ui.theme.PorcelainSurface
-import com.example.ui.theme.RoyalAmethyst
-import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SageSuccess
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.TerracottaAlert
-import com.example.ui.theme.TerracottaSoft
+import com.example.ui.theme.LocalTroveColors
+import com.example.ui.theme.adaptive.AmberEstimate
+import com.example.ui.theme.adaptive.AmberSoft
+import com.example.ui.theme.adaptive.DeepPlum
+import com.example.ui.theme.adaptive.ElectricLemon
+import com.example.ui.theme.adaptive.ElectricLemonSoft
+import com.example.ui.theme.adaptive.HeatherSoft
+import com.example.ui.theme.adaptive.MutedPlum
+import com.example.ui.theme.adaptive.PorcelainBeige
+import com.example.ui.theme.adaptive.PorcelainCard
+import com.example.ui.theme.adaptive.PorcelainSurface
+import com.example.ui.theme.adaptive.RoyalAmethyst
+import com.example.ui.theme.adaptive.SageSoft
+import com.example.ui.theme.adaptive.SageSuccess
+import com.example.ui.theme.adaptive.SandBorder
+import com.example.ui.theme.adaptive.TerracottaAlert
+import com.example.ui.theme.adaptive.TerracottaSoft
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.TroveDashboardState
 import java.util.Calendar
@@ -939,7 +939,7 @@ fun HomeScreen(
                                 StatusPill(
                                     text = "${offer.discountPercent.toInt()}% OFF",
                                     backgroundColor = ElectricLemon,
-                                    contentColor = DeepPlum
+                                    contentColor = LocalTroveColors.current.lemonInk
                                 )
                             }
                             Spacer(Modifier.height(4.dp))

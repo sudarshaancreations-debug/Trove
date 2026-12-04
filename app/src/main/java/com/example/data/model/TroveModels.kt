@@ -487,3 +487,27 @@ data class LifestyleRecommendation(
     val linkedItemId: String = "",
     val locationQuery: String = ""
 )
+
+enum class ActionablePlanType(
+    val key: String,
+    val label: String,
+    val coreCategory: CoreCategory,
+    val promptHint: String
+) {
+    TRIP("TRIP", "Trip", CoreCategory.TRAVEL, "e.g., 3-day weekend trip under ₹8,000"),
+    SHOPPING_LIST("SHOPPING_LIST", "Shopping List", CoreCategory.FASHION_SHOPPING, "e.g., Essentials + outfits with card deals"),
+    MEAL_PLAN("MEAL_PLAN", "Meal Plan", CoreCategory.FOOD_RECIPES, "e.g., 3 quick weeknight dinners from saved recipes"),
+    ROUTINE("ROUTINE", "Routine", CoreCategory.CUSTOM, "e.g., Calm Sunday reset + budget check-in"),
+    BUDGET_PLAN("BUDGET_PLAN", "Budget", CoreCategory.CUSTOM, "e.g., Stretch remaining Safe-to-Spend for 2 weeks")
+}
+
+data class ActionablePlanResult(
+    val planType: String,
+    val title: String,
+    val summary: String,
+    val estimatedCost: Double,
+    val checklistSteps: List<String>,
+    val budgetNote: String,
+    val suggestedDateIso: String = "",
+    val locationName: String = ""
+)

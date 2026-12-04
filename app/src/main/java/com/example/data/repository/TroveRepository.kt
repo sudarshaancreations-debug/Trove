@@ -14,6 +14,7 @@ import com.example.data.model.SavingsGoal
 import com.example.data.model.UserCardVariant
 import com.example.data.model.UserCollection
 import com.example.data.model.UserProfile
+import com.example.ui.screens.auth.RegistrationProfileDraft
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -52,7 +53,8 @@ class TroveRepository(
     suspend fun ensureUserInitialized(
         uid: String,
         displayName: String,
-        email: String
+        email: String,
+        registrationDraft: RegistrationProfileDraft? = null
     ): Result<Unit> {
         val profilePath = "users/$uid"
         return try {
@@ -61,16 +63,40 @@ class TroveRepository(
 
             val profileSnap = userDoc(uid).get().await()
             if (!profileSnap.exists()) {
-                val defaultProfile = UserProfile(
-                    userId = uid,
-                    displayName = displayName.ifBlank { "Explorer" },
-                    email = email,
-                    currency = "INR"
-                )
+                val defaultProfile = if (registrationDraft != null) {
+                    val income = registrationDraft.monthlyIncome.coerceIn(0.0, 100000000.0)
+                    UserProfile(
+                        userId = uid,
+                        displayName = registrationDraft.displayName.ifBlank { displayName.ifBlank { "Explorer" } },
+                        email = email,
+                        currency = registrationDraft.currency,
+                        monthlyIncome = income,
+                        essentialExpensesMonthly = (income * 0.35).coerceIn(0.0, 100000000.0),
+                        reservedSavingsMonthly = (income * 0.20).coerceIn(0.0, 100000000.0),
+                        contingencyReserve = (income * 0.10).coerceIn(0.0, 100000000.0),
+                        monthlyBudgetLimit = registrationDraft.monthlyBudgetLimit.coerceIn(0.0, 100000000.0),
+                        aiTone = registrationDraft.aiTone
+                    )
+                } else {
+                    UserProfile(
+                        userId = uid,
+                        displayName = displayName.ifBlank { "Explorer" },
+                        email = email,
+                        currency = "INR"
+                    )
+                }
                 userDoc(uid).set(defaultProfile.toCreateMap(uid)).await()
+            } else if (registrationDraft != null) {
+                updateUserProfile(
+                    displayName = registrationDraft.displayName,
+                    currency = registrationDraft.currency,
+                    monthlyIncome = registrationDraft.monthlyIncome,
+                    monthlyBudgetLimit = registrationDraft.monthlyBudgetLimit,
+                    aiTone = registrationDraft.aiTone
+                ).getOrThrow()
             }
 
-            // Ensure the 5 core PRD collections exist without overwriting user edits
+            // Ensure the 5 core PRD collections exist atomically in a single WriteBatch
             val existingCols = userDoc(uid).collection("collections").get().await()
             val existingIds = existingCols.documents.map { it.id }.toSet()
             val coreSeeds = listOf(
@@ -80,8 +106,10 @@ class TroveRepository(
                 "core_movies" to CoreCategory.MOVIES,
                 "core_street_food" to CoreCategory.STREET_FOOD
             )
-            for ((docId, category) in coreSeeds) {
-                if (docId !in existingIds) {
+            val missingSeeds = coreSeeds.filter { (docId, _) -> docId !in existingIds }
+            if (missingSeeds.isNotEmpty()) {
+                val batch = db.batch()
+                for ((docId, category) in missingSeeds) {
                     val col = UserCollection(
                         userId = uid,
                         name = category.displayName,
@@ -90,10 +118,12 @@ class TroveRepository(
                         customAiInstructions = "",
                         coreCollection = true
                     )
-                    userDoc(uid).collection("collections").document(docId)
-                        .set(col.toCreateMap(uid))
-                        .await()
+                    batch.set(
+                        userDoc(uid).collection("collections").document(docId),
+                        col.toCreateMap(uid)
+                    )
                 }
+                batch.commit().await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -122,34 +152,35 @@ class TroveRepository(
     }
 
     fun observeCollections(uid: String): Flow<List<UserCollection>> =
-        observeSubcollection(uid, "collections", UserCollection::class.java)
+        observeSubcollection(uid, "collections", UserCollection::class.java, maxDocs = 100L)
 
     fun observeSavedItems(uid: String): Flow<List<SavedContentItem>> =
-        observeSubcollection(uid, "saved_items", SavedContentItem::class.java)
+        observeSubcollection(uid, "saved_items", SavedContentItem::class.java, maxDocs = 200L)
 
     fun observeExpenses(uid: String): Flow<List<ExpenseRecord>> =
-        observeSubcollection(uid, "expenses", ExpenseRecord::class.java)
+        observeSubcollection(uid, "expenses", ExpenseRecord::class.java, maxDocs = 200L)
 
     fun observeBudgets(uid: String): Flow<List<CategoryBudget>> =
-        observeSubcollection(uid, "budgets", CategoryBudget::class.java)
+        observeSubcollection(uid, "budgets", CategoryBudget::class.java, maxDocs = 50L)
 
     fun observeSavingsGoals(uid: String): Flow<List<SavingsGoal>> =
-        observeSubcollection(uid, "savings_goals", SavingsGoal::class.java)
+        observeSubcollection(uid, "savings_goals", SavingsGoal::class.java, maxDocs = 50L)
 
     fun observeCards(uid: String): Flow<List<UserCardVariant>> =
-        observeSubcollection(uid, "cards", UserCardVariant::class.java)
+        observeSubcollection(uid, "cards", UserCardVariant::class.java, maxDocs = 50L)
 
     fun observeCalendarEvents(uid: String): Flow<List<LifeCalendarEvent>> =
-        observeSubcollection(uid, "calendar_events", LifeCalendarEvent::class.java)
+        observeSubcollection(uid, "calendar_events", LifeCalendarEvent::class.java, maxDocs = 200L)
 
     private fun <T> observeSubcollection(
         uid: String,
         subcollection: String,
-        clazz: Class<T>
+        clazz: Class<T>,
+        maxDocs: Long = 200L
     ): Flow<List<T>> = flow {
         val path = "users/$uid/$subcollection"
         emitAll(
-            userDoc(uid).collection(subcollection).snapshots()
+            userDoc(uid).collection(subcollection).limit(maxDocs).snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }

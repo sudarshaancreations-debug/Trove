@@ -1,3 +1,64 @@
 <resources>
     <string name="app_name">Trove</string>
+
+    <!-- Auth Navigation & Branding -->
+    <string name="auth_brand_title">TROVE</string>
+    <string name="auth_brand_tagline">Save · Analyze · Organize · Plan · Afford</string>
+    <string name="auth_tab_login">Sign In</string>
+    <string name="auth_tab_register">Create Account</string>
+
+    <!-- Login Screen -->
+    <string name="auth_login_heading">Welcome back</string>
+    <string name="auth_login_subheading">Sign in with your Google account to sync your saved collections, AI plans, and Safe-to-Spend budget.</string>
+    <string name="auth_login_cta">Sign in with Google</string>
+    <string name="auth_login_loading">Signing in…</string>
+    <string name="auth_checking_session">Checking session…</string>
+    <string name="auth_login_switch_prompt">New to Trove?</string>
+    <string name="auth_login_switch_action">Create an account</string>
+    <string name="auth_login_security_note">Secured by Firebase Auth &amp; Google Sign-In. Per-account private cloud sync — no card numbers or bank passwords ever requested.</string>
+
+    <!-- Registration Screen -->
+    <string name="auth_register_heading">Create your Trove account</string>
+    <string name="auth_register_subheading">Personalize your lifestyle &amp; budget profile, then complete setup with Google Sign-In.</string>
+    <string name="auth_register_name_label">Full Name</string>
+    <string name="auth_register_name_placeholder">e.g., Aarav Sharma</string>
+    <string name="auth_register_currency_label">Preferred Currency</string>
+    <string name="auth_register_income_label">Monthly Income</string>
+    <string name="auth_register_income_placeholder">e.g., 60000</string>
+    <string name="auth_register_budget_label">Monthly Lifestyle Budget Limit</string>
+    <string name="auth_register_budget_placeholder">e.g., 20000</string>
+    <string name="auth_register_tone_label">AI Spending Style</string>
+    <string name="auth_register_terms_text">I understand Trove stores my profile privately in my Firebase account and never asks for bank passwords, CVV, or card numbers.</string>
+    <string name="auth_register_cta">Create Account with Google</string>
+    <string name="auth_register_loading">Creating account…</string>
+    <string name="auth_register_switch_prompt">Already have an account?</string>
+    <string name="auth_register_switch_action">Sign in</string>
+    <string name="auth_register_validation_summary">Please fix the highlighted fields before continuing.</string>
+
+    <!-- Auth Validation Errors -->
+    <string name="auth_error_name_required">Please enter your full name.</string>
+    <string name="auth_error_name_short">Name must be at least 2 characters.</string>
+    <string name="auth_error_name_long">Name must be 80 characters or fewer.</string>
+    <string name="auth_error_name_invalid_chars">Name contains unsupported characters.</string>
+    <string name="auth_error_income_required">Please enter your monthly income.</string>
+    <string name="auth_error_income_invalid">Enter a valid positive amount for monthly income.</string>
+    <string name="auth_error_income_max">Monthly income exceeds the supported maximum.</string>
+    <string name="auth_error_budget_required">Please enter a monthly lifestyle budget limit.</string>
+    <string name="auth_error_budget_invalid">Enter a valid positive amount for your budget limit.</string>
+    <string name="auth_error_budget_exceeds_income">Budget limit cannot exceed your monthly income.</string>
+    <string name="auth_error_terms_required">Please acknowledge the privacy notice to continue.</string>
+
+    <!-- Auth Runtime Error States -->
+    <string name="auth_err_title_network">Connection issue</string>
+    <string name="auth_err_msg_network">Unable to reach Firebase Authentication. Check your internet connection and tap Retry.</string>
+    <string name="auth_err_title_no_credential">No Google account found</string>
+    <string name="auth_err_msg_no_credential">Add a Google account in your Android device settings, then try signing in again.</string>
+    <string name="auth_err_title_disabled">Account unavailable</string>
+    <string name="auth_err_msg_disabled">This Firebase account is currently disabled. Please choose another Google account.</string>
+    <string name="auth_err_title_config">Sign-in setup issue</string>
+    <string name="auth_err_msg_config">Google Sign-In is not fully configured for this build. Verify Firebase Google Sign-In settings and try again.</string>
+    <string name="auth_err_title_generic">Authentication failed</string>
+    <string name="auth_err_msg_generic">We could not complete sign-in right now. Please try again in a moment.</string>
+    <string name="auth_err_retry">Try again</string>
+    <string name="auth_err_dismiss">Dismiss</string>
 </resources>

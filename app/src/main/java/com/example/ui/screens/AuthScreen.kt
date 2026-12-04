@@ -1,7 +1,15 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,22 +23,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,12 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,27 +56,30 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.onGoogleSignInClicked
-import com.example.ui.components.PorcelainCard
-import com.example.ui.theme.DeepPlum
-import com.example.ui.theme.ElectricLemon
-import com.example.ui.theme.HeatherSoft
-import com.example.ui.theme.MutedPlum
-import com.example.ui.theme.PorcelainBeige
-import com.example.ui.theme.RoyalAmethyst
-import com.example.ui.theme.TerracottaAlert
-import com.example.ui.theme.TerracottaSoft
+import com.example.ui.screens.auth.AuthErrorState
+import com.example.ui.screens.auth.AuthMode
+import com.example.ui.screens.auth.AuthValidator
+import com.example.ui.screens.auth.LoginContent
+import com.example.ui.screens.auth.RegistrationContent
+import com.example.ui.screens.auth.RegistrationFormState
+import com.example.ui.screens.auth.RegistrationProfileDraft
+import com.example.ui.theme.LocalTroveColors
 
 @Composable
 fun AuthScreen(
+    onPendingRegistrationDraftChange: (RegistrationProfileDraft?) -> Unit,
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
+    val tc = LocalTroveColors.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    var authMode by remember { mutableStateOf(AuthMode.LOGIN) }
     var isLoading by remember { mutableStateOf(false) }
     var isCheckingAutoSignIn by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var authError by remember { mutableStateOf<AuthErrorState?>(null) }
+    var registrationForm by remember { mutableStateOf(RegistrationFormState()) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -83,6 +87,7 @@ fun AuthScreen(
             credentialManager = credentialManager,
             onAuthSuccess = {
                 isCheckingAutoSignIn = false
+                onPendingRegistrationDraftChange(null)
                 onAuthSuccess()
             },
             onUnauthenticated = {
@@ -92,26 +97,52 @@ fun AuthScreen(
         )
     }
 
+    fun launchGoogleAuth(draft: RegistrationProfileDraft?) {
+        authError = null
+        isLoading = true
+        onPendingRegistrationDraftChange(draft)
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isLoading = false
+                onAuthSuccess()
+            },
+            onAuthError = { err ->
+                isLoading = false
+                onPendingRegistrationDraftChange(null)
+                authError = err
+            },
+            scope = scope,
+            onAuthCancelled = {
+                isLoading = false
+                onPendingRegistrationDraftChange(null)
+            }
+        )
+    }
+
     Box(
+        contentAlignment = Alignment.TopCenter,
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(PorcelainBeige, Color(0xFFEEE0CE))
+                    colors = listOf(tc.canvas, tc.card)
                 )
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
-            // Brand Title + Sparkle
+            // Brand Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
@@ -119,237 +150,143 @@ fun AuthScreen(
                 Icon(
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = null,
-                    tint = RoyalAmethyst,
+                    tint = tc.accentPrimary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "TROVE",
+                    text = stringResource(R.string.auth_brand_title),
                     style = MaterialTheme.typography.displayMedium,
-                    color = DeepPlum,
+                    color = tc.inkPrimary,
                     fontWeight = FontWeight.Bold
                 )
             }
             Text(
-                text = "Save · Analyze · Organize · Plan · Afford",
+                text = stringResource(R.string.auth_brand_tagline),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MutedPlum,
+                color = tc.inkMuted,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Botanical Editorial Hero Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-                    .clip(RoundedCornerShape(28.dp))
+            // Editorial Segmented Mode Switcher: Sign In vs Create Account
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = tc.surface,
+                border = BorderStroke(1.dp, tc.border),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_botanical_hero_1795963329988),
-                    contentDescription = "Trove botanical editorial illustration",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    PorcelainBeige.copy(alpha = 0.92f),
-                                    PorcelainBeige.copy(alpha = 0.45f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(20.dp)
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Text(
-                            text = "Your AI\nLifestyle &\nSpending Hub",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = DeepPlum,
-                            fontWeight = FontWeight.Bold
+                    AuthModePill(
+                        label = stringResource(R.string.auth_tab_login),
+                        selected = authMode == AuthMode.LOGIN,
+                        enabled = !isLoading,
+                        onClick = {
+                            authError = null
+                            authMode = AuthMode.LOGIN
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("auth_mode_login")
+                    )
+                    AuthModePill(
+                        label = stringResource(R.string.auth_tab_register),
+                        selected = authMode == AuthMode.REGISTER,
+                        enabled = !isLoading,
+                        onClick = {
+                            authError = null
+                            authMode = AuthMode.REGISTER
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("auth_mode_register")
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            AnimatedContent(
+                targetState = authMode,
+                transitionSpec = {
+                    val forward = targetState == AuthMode.REGISTER
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { if (forward) it / 8 else -it / 8 }) togetherWith
+                        (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { if (forward) -it / 8 else it / 8 })
+                },
+                label = "auth_mode_transition"
+            ) { mode ->
+                when (mode) {
+                    AuthMode.LOGIN -> {
+                        LoginContent(
+                            isLoading = isLoading,
+                            isCheckingAutoSignIn = isCheckingAutoSignIn,
+                            authError = authError,
+                            onGoogleSignInClick = { launchGoogleAuth(draft = null) },
+                            onDismissError = { authError = null },
+                            onSwitchToRegister = {
+                                authError = null
+                                authMode = AuthMode.REGISTER
+                            }
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Turn saved reels, recipes & trips into budget-smart plans.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MutedPlum,
-                            modifier = Modifier.fillMaxWidth(0.62f)
+                    }
+
+                    AuthMode.REGISTER -> {
+                        RegistrationContent(
+                            formState = registrationForm,
+                            isLoading = isLoading,
+                            authError = authError,
+                            onFormChange = { updated -> registrationForm = updated },
+                            onSubmitRegistration = {
+                                val validation = AuthValidator.validateRegistrationForm(registrationForm)
+                                registrationForm = validation.updatedState
+                                if (validation.draft != null) {
+                                    launchGoogleAuth(draft = validation.draft)
+                                }
+                            },
+                            onDismissError = { authError = null },
+                            onSwitchToLogin = {
+                                authError = null
+                                authMode = AuthMode.LOGIN
+                            }
                         )
                     }
                 }
             }
 
             Spacer(Modifier.height(20.dp))
-
-            // 3 Core Value Pillars
-            PorcelainCard(modifier = Modifier.fillMaxWidth()) {
-                FeatureHighlightRow(
-                    icon = Icons.Filled.Explore,
-                    title = "Multi-Entity AI Content Analysis",
-                    subtitle = "Import Instagram reels, links & screenshots into Travel, Recipes, Fashion, Movies & Street Food."
-                )
-                Spacer(Modifier.height(12.dp))
-                FeatureHighlightRow(
-                    icon = Icons.Filled.AccountBalanceWallet,
-                    title = "Safe-to-Spend & Contingency AI",
-                    subtitle = "Separate planned vs actual expenses with smart income allocation in INR."
-                )
-                Spacer(Modifier.height(12.dp))
-                FeatureHighlightRow(
-                    icon = Icons.Filled.CreditCard,
-                    title = "Instant Card Discount Finder",
-                    subtitle = "Compare direct checkout discounts using bank card variants — never card numbers or CVV."
-                )
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            if (errorMessage != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(TerracottaSoft)
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = errorMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TerracottaAlert
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            // Primary Interactive Google Sign-In CTA
-            Button(
-                onClick = {
-                    errorMessage = null
-                    isLoading = true
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
-                            isLoading = false
-                            onAuthSuccess()
-                        },
-                        onAuthError = { msg ->
-                            isLoading = false
-                            errorMessage = msg
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                            isLoading = false
-                        }
-                    )
-                },
-                enabled = !isLoading && !isCheckingAutoSignIn,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricLemon,
-                    contentColor = DeepPlum
-                ),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .testTag("google_sign_in_button")
-            ) {
-                if (isLoading || isCheckingAutoSignIn) {
-                    CircularProgressIndicator(
-                        color = DeepPlum,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = if (isCheckingAutoSignIn) "Checking session..." else "Signing in...",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Sign in with Google",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = null,
-                    tint = MutedPlum,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Private cloud sync secured per account. No card numbers ever requested.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MutedPlum,
-                    textAlign = TextAlign.Center
-                )
-            }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
-private fun FeatureHighlightRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String
+private fun AuthModePill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier.fillMaxWidth()
+    val tc = LocalTroveColors.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) tc.accentPrimary else tc.surface)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 12.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(HeatherSoft)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = RoyalAmethyst,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = DeepPlum
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MutedPlum
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else tc.inkMuted,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
     }
 }

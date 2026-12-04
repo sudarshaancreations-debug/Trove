@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -60,23 +61,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.AmberEstimate
-import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.DeepPlum
 import com.example.ui.theme.ElectricLemon
 import com.example.ui.theme.HeatherPurple
-import com.example.ui.theme.HeatherSoft
-import com.example.ui.theme.MutedPlum
-import com.example.ui.theme.PorcelainSurface
+import com.example.ui.theme.LocalTroveColors
 import com.example.ui.theme.RoyalAmethyst
-import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SageSuccess
-import com.example.ui.theme.SandBorder
 import com.example.ui.theme.WarmSand
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-// Exact 5 permanent bottom navigation tabs mandated by PRD Section 2
+// 5 permanent primary navigation destinations
 enum class TroveTab(
     val label: String,
     val selectedIcon: ImageVector,
@@ -95,11 +89,12 @@ fun TroveBottomBar(
     selectedTab: TroveTab,
     onSelectTab: (TroveTab) -> Unit
 ) {
+    val tc = LocalTroveColors.current
     Surface(
-        color = PorcelainSurface,
+        color = tc.surface,
         tonalElevation = 0.dp,
         shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, SandBorder),
+        border = BorderStroke(1.dp, tc.border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -125,14 +120,14 @@ fun TroveBottomBar(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(48.dp)
-                                .shadow(6.dp, CircleShape, ambientColor = RoyalAmethyst, spotColor = RoyalAmethyst)
+                                .shadow(6.dp, CircleShape, ambientColor = tc.accentPrimary, spotColor = tc.accentPrimary)
                                 .clip(CircleShape)
-                                .background(if (isSelected) DeepPlum else RoyalAmethyst)
+                                .background(if (isSelected) tc.inkPrimary else tc.accentPrimary)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = "Add and analyze content with AI",
-                                tint = Color.White,
+                                tint = if (isSelected) tc.canvas else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(26.dp)
                             )
                         }
@@ -140,7 +135,7 @@ fun TroveBottomBar(
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) RoyalAmethyst else MutedPlum,
+                            color = if (isSelected) tc.accentPrimary else tc.inkMuted,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                         )
                     }
@@ -158,14 +153,94 @@ fun TroveBottomBar(
                         Icon(
                             imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = tab.label,
-                            tint = if (isSelected) RoyalAmethyst else MutedPlum,
+                            tint = if (isSelected) tc.accentPrimary else tc.inkMuted,
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) RoyalAmethyst else MutedPlum,
+                            color = if (isSelected) tc.accentPrimary else tc.inkMuted,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TroveNavigationRail(
+    selectedTab: TroveTab,
+    onSelectTab: (TroveTab) -> Unit
+) {
+    val tc = LocalTroveColors.current
+    Surface(
+        color = tc.surface,
+        border = BorderStroke(1.dp, tc.border),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(88.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(vertical = 20.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = "Trove",
+                tint = tc.accentPrimary,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            TroveTab.entries.forEach { tab ->
+                val isSelected = tab == selectedTab
+                if (tab == TroveTab.ADD) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) tc.inkPrimary else tc.accentPrimary)
+                            .clickable { onSelectTab(tab) }
+                            .testTag(tab.testTag)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Add and analyze content with AI",
+                            tint = if (isSelected) tc.canvas else MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSelected) tc.accentSoft else Color.Transparent)
+                            .clickable { onSelectTab(tab) }
+                            .padding(vertical = 10.dp)
+                            .testTag(tab.testTag)
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = if (isSelected) tc.accentPrimary else tc.inkMuted,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) tc.accentPrimary else tc.inkMuted,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -180,11 +255,13 @@ fun TroveBottomBar(
 @Composable
 fun PorcelainCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = PorcelainSurface,
+    containerColor: Color = Color.Unspecified,
     cornerRadius: Dp = 22.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val tc = LocalTroveColors.current
+    val resolvedContainer = if (containerColor == Color.Unspecified) tc.surface else containerColor
     val cardModifier = if (onClick != null) {
         modifier
             .clip(RoundedCornerShape(cornerRadius))
@@ -193,10 +270,10 @@ fun PorcelainCard(
         modifier
     }
     Surface(
-        color = containerColor,
+        color = resolvedContainer,
         shape = RoundedCornerShape(cornerRadius),
-        border = BorderStroke(1.dp, SandBorder),
-        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, tc.border),
+        shadowElevation = if (tc.isDark) 0.dp else 2.dp,
         modifier = cardModifier
     ) {
         Column(
@@ -214,15 +291,16 @@ fun ElectricLemonButton(
     icon: ImageVector? = Icons.Filled.AutoAwesome,
     enabled: Boolean = true
 ) {
+    val tc = LocalTroveColors.current
     Button(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
-            containerColor = ElectricLemon,
-            contentColor = DeepPlum,
-            disabledContainerColor = WarmSand.copy(alpha = 0.5f),
-            disabledContentColor = MutedPlum
+            containerColor = tc.lemon,
+            contentColor = tc.lemonInk,
+            disabledContainerColor = tc.border.copy(alpha = 0.6f),
+            disabledContentColor = tc.inkMuted
         ),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
@@ -251,10 +329,11 @@ fun EditorialSegmentedPill(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tc = LocalTroveColors.current
     Surface(
-        color = PorcelainSurface,
+        color = tc.surface,
         shape = RoundedCornerShape(50),
-        border = BorderStroke(1.dp, SandBorder),
+        border = BorderStroke(1.dp, tc.border),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -271,14 +350,14 @@ fun EditorialSegmentedPill(
                         .weight(1f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (selected) RoyalAmethyst else Color.Transparent)
+                        .background(if (selected) tc.accentPrimary else Color.Transparent)
                         .clickable { onSelect(idx) }
                         .testTag("segment_${title.lowercase().replace(" ", "_")}")
                 ) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Color.White else MutedPlum,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else tc.inkMuted,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -307,17 +386,19 @@ fun StatusPill(
             style = MaterialTheme.typography.labelSmall,
             color = contentColor,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
 fun VerificationBadge(verified: Boolean, modifier: Modifier = Modifier) {
+    val tc = LocalTroveColors.current
     StatusPill(
         text = if (verified) "Verified" else "AI Estimate",
-        backgroundColor = if (verified) SageSoft else AmberSoft,
-        contentColor = if (verified) SageSuccess else AmberEstimate,
+        backgroundColor = if (verified) tc.successSoft else tc.warningSoft,
+        contentColor = if (verified) tc.success else tc.warning,
         modifier = modifier
     )
 }
@@ -333,11 +414,12 @@ fun SpendingDonutChart(
     slices: List<DonutSlice>,
     modifier: Modifier = Modifier
 ) {
+    val tc = LocalTroveColors.current
     val total = slices.sumOf { it.amount }.coerceAtLeast(1.0)
     val effectiveSlices = if (slices.isEmpty() || slices.sumOf { it.amount } <= 0.0) {
         listOf(
-            DonutSlice("Essentials", 1.0, WarmSand),
-            DonutSlice("Available", 1.0, HeatherSoft)
+            DonutSlice("Essentials", 1.0, tc.border),
+            DonutSlice("Available", 1.0, tc.accentSoft)
         )
     } else slices
 
@@ -369,13 +451,13 @@ fun SpendingDonutChart(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(PorcelainSurface)
-                .border(1.dp, SandBorder, CircleShape)
+                .background(tc.surface)
+                .border(1.dp, tc.border, CircleShape)
         ) {
             Icon(
                 imageVector = Icons.Outlined.ShoppingBag,
                 contentDescription = "Spending summary chart",
-                tint = DeepPlum,
+                tint = tc.inkPrimary,
                 modifier = Modifier.size(30.dp)
             )
         }

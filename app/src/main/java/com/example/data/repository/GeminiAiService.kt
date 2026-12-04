@@ -3,6 +3,8 @@ package com.example.data.repository
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.data.domain.FinancialEngine
+import com.example.data.model.ActionablePlanResult
+import com.example.data.model.ActionablePlanType
 import com.example.data.model.AiAnalysisDraft
 import com.example.data.model.ContingencyPlanResult
 import com.example.data.model.CoreCategory
@@ -17,20 +19,45 @@ import com.example.data.model.UserCardVariant
 import com.example.data.model.UserCollection
 import com.example.data.model.UserProfile
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
 private const val AI_TAG = "TroveGeminiAI"
-private const val MODEL_NAME = "gemini-3.8-flash"
-private const val TIMEOUT_MS = 60_000L
+private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val MAX_INLINE_BYTES = 12 * 1024 * 1024
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
 
 data class AttachedBinaryFile(
     val bytes: ByteArray,
@@ -38,7 +65,107 @@ data class AttachedBinaryFile(
     val displayName: String
 )
 
+private class ModelPair(
+    primaryFactory: () -> GenerativeModel,
+    fallbackFactory: () -> GenerativeModel
+) {
+    val primary: GenerativeModel by lazy(primaryFactory)
+    val fallback: GenerativeModel by lazy(fallbackFactory)
+}
+
 class GeminiAiService {
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun streamWithFallback(
+        pair: ModelPair,
+        prompt: String
+    ): String = runWithFallback(pair) { model ->
+        val buffer = StringBuilder()
+        model.generateContentStream(prompt).collect { chunk ->
+            buffer.append(chunk.text.orEmpty())
+        }
+        buffer.toString()
+    }
+
+    private suspend fun streamContentWithFallback(
+        pair: ModelPair,
+        input: Content
+    ): String = runWithFallback(pair) { model ->
+        val buffer = StringBuilder()
+        model.generateContentStream(input).collect { chunk ->
+            buffer.append(chunk.text.orEmpty())
+        }
+        buffer.toString()
+    }
+
+    private suspend fun <T> runWithFallback(
+        pair: ModelPair,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(pair.primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(AI_TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(AI_TAG, "Primary model hit transient error; falling back to $FALLBACK_MODEL_NAME", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(pair.fallback) }
+    }
+
+    private fun jsonModelPair(
+        schema: Schema,
+        temperature: Float,
+        maxTokens: Int
+    ): ModelPair = ModelPair(
+        primaryFactory = {
+            Firebase.ai.generativeModel(
+                modelName = PRIMARY_MODEL_NAME,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = schema
+                    this.temperature = temperature
+                    maxOutputTokens = maxTokens
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.LOW
+                    }
+                }
+            )
+        },
+        fallbackFactory = {
+            Firebase.ai.generativeModel(
+                modelName = FALLBACK_MODEL_NAME,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = schema
+                    this.temperature = temperature
+                    maxOutputTokens = maxTokens
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.MINIMAL
+                    }
+                }
+            )
+        }
+    )
 
     // 1. Structured Content Analysis Model
     private val contentAnalysisSchema = Schema.obj(
@@ -96,16 +223,11 @@ class GeminiAiService {
         )
     )
 
-    private val contentAnalysisModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = contentAnalysisSchema
-                temperature = 0.25f
-            }
-        )
-    }
+    private val contentAnalysisModels = jsonModelPair(
+        schema = contentAnalysisSchema,
+        temperature = 0.25f,
+        maxTokens = 8192
+    )
 
     // 2. Smart Expense Allocation Model
     private val allocationSchema = Schema.obj(
@@ -124,16 +246,11 @@ class GeminiAiService {
         )
     )
 
-    private val allocationModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = allocationSchema
-                temperature = 0.2f
-            }
-        )
-    }
+    private val allocationModels = jsonModelPair(
+        schema = allocationSchema,
+        temperature = 0.2f,
+        maxTokens = 4096
+    )
 
     // 3. Contingency Planner Model
     private val contingencySchema = Schema.obj(
@@ -149,16 +266,11 @@ class GeminiAiService {
         )
     )
 
-    private val contingencyModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = contingencySchema
-                temperature = 0.2f
-            }
-        )
-    }
+    private val contingencyModels = jsonModelPair(
+        schema = contingencySchema,
+        temperature = 0.2f,
+        maxTokens = 4096
+    )
 
     // 4. Natural Language Search Model
     private val searchSchema = Schema.obj(
@@ -170,16 +282,11 @@ class GeminiAiService {
         )
     )
 
-    private val searchModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = searchSchema
-                temperature = 0.15f
-            }
-        )
-    }
+    private val searchModels = jsonModelPair(
+        schema = searchSchema,
+        temperature = 0.15f,
+        maxTokens = 4096
+    )
 
     // 5. Personalized Budget-Aware Lifestyle Recommendations Model
     private val recommendationsSchema = Schema.obj(
@@ -199,21 +306,59 @@ class GeminiAiService {
         )
     )
 
-    private val recommendationsModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = recommendationsSchema
-                temperature = 0.35f
-            }
-        )
-    }
+    private val recommendationsModels = jsonModelPair(
+        schema = recommendationsSchema,
+        temperature = 0.35f,
+        maxTokens = 4096
+    )
 
     // 6. General Category Action Model (Itinerary, Recipe Shopping List, Food Trail, etc.)
-    private val generalActionModel by lazy {
-        Firebase.ai.generativeModel(modelName = MODEL_NAME)
-    }
+    private val generalActionModels = ModelPair(
+        primaryFactory = {
+            Firebase.ai.generativeModel(
+                modelName = PRIMARY_MODEL_NAME,
+                generationConfig = generationConfig {
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.LOW
+                    }
+                }
+            )
+        },
+        fallbackFactory = {
+            Firebase.ai.generativeModel(
+                modelName = FALLBACK_MODEL_NAME,
+                generationConfig = generationConfig {
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.MINIMAL
+                    }
+                }
+            )
+        }
+    )
+
+    // 7. Actionable Plan Studio Model (Trips, Shopping Lists, Meal Plans, Routines, Budgets)
+    private val actionablePlanSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Concise, motivating title for the actionable plan"),
+            "summary" to Schema.string(description = "Short overview of the plan tailored to the user's saved items and budget"),
+            "estimatedCost" to Schema.double(description = "Total estimated cost in the user's currency (0 for free routines/plans)"),
+            "checklistSteps" to Schema.array(
+                items = Schema.string(),
+                description = "5 to 8 concrete, ordered, actionable checklist steps"
+            ),
+            "budgetNote" to Schema.string(description = "Clear explanation of how this plan fits within Safe-to-Spend and any cost-saving tips"),
+            "suggestedDateIso" to Schema.string(description = "Optional suggested date in YYYY-MM-DD format, or empty"),
+            "locationName" to Schema.string(description = "Optional primary destination or place name, or empty")
+        )
+    )
+
+    private val actionablePlanModels = jsonModelPair(
+        schema = actionablePlanSchema,
+        temperature = 0.3f,
+        maxTokens = 4096
+    )
 
     suspend fun analyzeImportedContent(
         sourceType: String,
@@ -253,21 +398,18 @@ class GeminiAiService {
                 appendLine("5. Prioritize financially mindful alternatives; never encourage overspending.")
             }
 
-            val response = withTimeout(TIMEOUT_MS) {
-                contentAnalysisModel.generateContent(
-                    content {
-                        if (bitmap != null) {
-                            image(bitmap)
-                        }
-                        if (attachedFile != null && attachedFile.bytes.size <= MAX_INLINE_BYTES) {
-                            inlineData(attachedFile.bytes, attachedFile.mimeType)
-                        }
-                        text(promptText)
-                    }
-                )
+            val payload = content {
+                if (bitmap != null) {
+                    image(bitmap)
+                }
+                if (attachedFile != null && attachedFile.bytes.size <= MAX_INLINE_BYTES) {
+                    inlineData(attachedFile.bytes, attachedFile.mimeType)
+                }
+                text(promptText)
             }
 
-            val jsonText = response.text ?: throw IllegalStateException("AI returned an empty analysis.")
+            val jsonText = streamContentWithFallback(contentAnalysisModels, payload)
+            if (jsonText.isBlank()) throw IllegalStateException("AI returned an empty analysis.")
             val json = JSONObject(jsonText)
 
             val entities = parseEntities(json.optJSONArray("entities"))
@@ -311,8 +453,8 @@ class GeminiAiService {
             )
             Result.success(draft)
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_TAG, "Content analysis timed out", e)
-            Result.failure(Exception("AI analysis timed out after 60 seconds. Please tap Retry."))
+            Log.e(AI_TAG, "Content analysis timed out after failover", e)
+            Result.failure(Exception("AI analysis timed out. Please tap Retry."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -339,10 +481,9 @@ class GeminiAiService {
                 appendLine("Current actual spending by category: $actualByCat")
                 appendLine("Ensure all category numbers sum approximately to monthly income, prioritizing essentials, savings, and emergency reserves before discretionary lifestyle categories.")
             }
-            val response = withTimeout(TIMEOUT_MS) {
-                allocationModel.generateContent(prompt)
-            }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty allocation response"))
+            val jsonText = streamWithFallback(allocationModels, prompt)
+            if (jsonText.isBlank()) throw IllegalStateException("Empty allocation response")
+            val json = JSONObject(jsonText)
             val map = linkedMapOf(
                 "ESSENTIAL" to json.optDouble("essential", profile.essentialExpensesMonthly).coerceAtLeast(0.0),
                 "SAVINGS" to json.optDouble("savings", profile.reservedSavingsMonthly).coerceAtLeast(0.0),
@@ -362,7 +503,7 @@ class GeminiAiService {
                 )
             )
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_TAG, "Allocation timed out", e)
+            Log.e(AI_TAG, "Allocation timed out after failover", e)
             Result.failure(Exception("Smart allocation timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
@@ -397,10 +538,9 @@ class GeminiAiService {
                 appendLine("Upcoming planned expenses:\n${plannedText.ifBlank { "None recorded" }}")
                 appendLine("Protect essential expenses and savings first. Identify which planned items are affected, suggest postponing non-essential items, propose affordable alternatives, and suggest revised discretionary caps.")
             }
-            val response = withTimeout(TIMEOUT_MS) {
-                contingencyModel.generateContent(prompt)
-            }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty contingency response"))
+            val jsonText = streamWithFallback(contingencyModels, prompt)
+            if (jsonText.isBlank()) throw IllegalStateException("Empty contingency response")
+            val json = JSONObject(jsonText)
             Result.success(
                 ContingencyPlanResult(
                     recalculatedSafeToSpend = newSafe,
@@ -417,7 +557,7 @@ class GeminiAiService {
                 )
             )
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_TAG, "Contingency plan timed out", e)
+            Log.e(AI_TAG, "Contingency plan timed out after failover", e)
             Result.failure(Exception("Contingency planning timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
@@ -450,10 +590,9 @@ class GeminiAiService {
                 appendLine("User's active instant card discounts:\n${cardInfo.ifBlank { "(No cards saved yet)" }}")
                 appendLine("Return ONLY exact IDs from the catalog in matchedItemIds. Never fabricate items or offers.")
             }
-            val response = withTimeout(TIMEOUT_MS) {
-                searchModel.generateContent(prompt)
-            }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty search response"))
+            val jsonText = streamWithFallback(searchModels, prompt)
+            if (jsonText.isBlank()) throw IllegalStateException("Empty search response")
+            val json = JSONObject(jsonText)
             val validIds = items.map { it.id }.toSet()
             val matched = parseStringList(json.optJSONArray("matchedItemIds")).filter { it in validIds }
             Result.success(
@@ -465,7 +604,7 @@ class GeminiAiService {
                 )
             )
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_TAG, "Search timed out", e)
+            Log.e(AI_TAG, "Search timed out after failover", e)
             Result.failure(Exception("Smart search timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
@@ -490,10 +629,9 @@ class GeminiAiService {
                 appendLine("User's saved inspiration:\n${savedSummary.ifBlank { "No saved items yet — suggest affordable local lifestyle ideas like home cooking, street food exploration, or a budget movie night." }}")
                 appendLine("Prioritize the user's saved items that fit comfortably within Safe-to-Spend. Never encourage overspending. Return 0 cost for home/free ideas.")
             }
-            val response = withTimeout(TIMEOUT_MS) {
-                recommendationsModel.generateContent(prompt)
-            }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty recommendations"))
+            val jsonText = streamWithFallback(recommendationsModels, prompt)
+            if (jsonText.isBlank()) throw IllegalStateException("Empty recommendations")
+            val json = JSONObject(jsonText)
             val arr = json.optJSONArray("recommendations")
             val result = mutableListOf<LifestyleRecommendation>()
             if (arr != null) {
@@ -515,7 +653,7 @@ class GeminiAiService {
             }
             Result.success(result)
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_TAG, "Recommendations timed out", e)
+            Log.e(AI_TAG, "Recommendations timed out after failover", e)
             Result.failure(Exception("Recommendations timed out. Please retry."))
         } catch (e: CancellationException) {
             throw e
@@ -560,22 +698,71 @@ class GeminiAiService {
                 appendLine("Clearly label AI estimates as Estimates.")
             }
 
-            val response = withTimeout(TIMEOUT_MS) {
-                generalActionModel.generateContent(prompt)
-            }
-            val output = response.text
-            if (!output.isNullOrBlank()) {
+            val output = streamWithFallback(generalActionModels, prompt)
+            if (output.isNotBlank()) {
                 Result.success(output.trim())
             } else {
                 Result.failure(IllegalStateException("AI returned an empty action plan."))
             }
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_TAG, "Category action timed out", e)
+            Log.e(AI_TAG, "Category action timed out after failover", e)
             Result.failure(Exception("AI action plan timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(AI_TAG, "Category action failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun generateActionablePlan(
+        planType: ActionablePlanType,
+        userGoal: String,
+        items: List<SavedContentItem>,
+        safeToSpend: Double,
+        currency: String
+    ): Result<ActionablePlanResult> {
+        return try {
+            val savedCatalog = items.take(30).joinToString("\n") { item ->
+                "- ${item.title} (${item.primaryCategory}) | EstCost=${item.estimatedCost} | Loc=${item.locationName} | Tags=${item.tags.joinToString(",")}"
+            }
+            val prompt = buildString {
+                appendLine("You are Trove's AI Lifestyle & Budget Planner.")
+                appendLine("Create a practical, realistic actionable plan of type: ${planType.label} (${planType.key}).")
+                appendLine("User goal / request: ${userGoal.ifBlank { planType.promptHint }}")
+                appendLine("User currency: $currency | Safe-to-Spend budget: ${FinancialEngine.formatCurrency(safeToSpend, currency)}")
+                appendLine("User's saved inspiration items:\n${savedCatalog.ifBlank { "(No saved items yet — craft a sensible, budget-friendly plan from scratch)" }}")
+                appendLine()
+                appendLine("RULES:")
+                appendLine("1. Ground the plan in the user's saved items wherever relevant without inventing fake bookings or guaranteed prices.")
+                appendLine("2. Keep estimatedCost realistic and respectful of Safe-to-Spend; never encourage overspending.")
+                appendLine("3. Provide 5 to 8 concise, concrete checklistSteps that the user can immediately act on.")
+                appendLine("4. Clearly state in budgetNote that costs are AI estimates and how much budget remains.")
+            }
+
+            val jsonText = streamWithFallback(actionablePlanModels, prompt)
+            if (jsonText.isBlank()) throw IllegalStateException("AI returned an empty plan.")
+            val json = JSONObject(jsonText)
+            val steps = parseStringList(json.optJSONArray("checklistSteps"))
+            Result.success(
+                ActionablePlanResult(
+                    planType = planType.key,
+                    title = json.optString("title").ifBlank { "${planType.label} Plan" },
+                    summary = json.optString("summary"),
+                    estimatedCost = json.optDouble("estimatedCost", 0.0).coerceAtLeast(0.0),
+                    checklistSteps = steps,
+                    budgetNote = json.optString("budgetNote"),
+                    suggestedDateIso = json.optString("suggestedDateIso"),
+                    locationName = json.optString("locationName")
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(AI_TAG, "Actionable plan timed out after failover", e)
+            Result.failure(Exception("Plan generation timed out. Please try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_TAG, "Actionable plan failed", e)
             Result.failure(e)
         }
     }
