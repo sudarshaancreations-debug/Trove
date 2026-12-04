@@ -70,6 +70,7 @@ import com.example.ui.components.TroveTab
 import com.example.ui.screens.AddContentScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CollectionsScreen
+import com.example.ui.screens.DemoModeScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LifeCalendarScreen
 import com.example.ui.screens.ProfileScreen
@@ -194,7 +195,9 @@ private fun TroveRootApp(
     }
 
     val user = currentUser
-    if (user == null) {
+    if (!firebaseConfigured) {
+        DemoModeScreen()
+    } else if (user == null) {
         AuthScreen(
             onPendingRegistrationDraftChange = { draft ->
                 pendingRegistrationDraft = draft
