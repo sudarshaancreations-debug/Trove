@@ -11,8 +11,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +32,8 @@ import androidx.compose.ui.unit.dp
 
 private const val DEMO_USERNAME = "test@trove.local"
 private const val DEMO_PASSWORD = "trove-demo-123"
+
+private enum class DemoTab(val label: String) { Home("Home"), Collections("Collections"), Spending("Spending"), Profile("Profile") }
 
 @Composable
 fun DemoModeScreen() {
@@ -65,42 +75,64 @@ private fun DemoSignIn(onSuccess: () -> Unit) {
 
 @Composable
 private fun DemoWorkspace() {
+    var tab by remember { mutableStateOf(DemoTab.Home) }
     var url by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<DemoAnalysis?>(null) }
+    var savedCount by remember { mutableStateOf(0) }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Trove demo workspace", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Paste an Instagram link and its caption or notes. A URL alone cannot reveal restricted reel contents.")
-        OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Instagram reel or post URL") })
-        OutlinedTextField(
-            notes,
-            { notes = it },
-            Modifier.fillMaxWidth(),
-            minLines = 5,
-            label = { Text("Caption / notes / ingredients") }
-        )
-        Button(onClick = { result = analyzeDemo(url, notes) }, enabled = url.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-            Text("Analyze and organize")
-        }
-        result?.let { analysis ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Collection: ${analysis.collection}", style = MaterialTheme.typography.titleLarge)
-                    Text("Status: ${analysis.status}")
-                    if (analysis.ingredients.isNotEmpty()) {
-                        Text("Ingredients", fontWeight = FontWeight.Bold)
-                        analysis.ingredients.forEach { Text("• $it") }
-                    }
-                    if (analysis.message.isNotBlank()) Text(analysis.message)
+    androidx.compose.material3.Scaffold(bottomBar = {
+        NavigationBar { DemoTab.entries.forEach { item ->
+            NavigationBarItem(tab == item, { tab = item }, icon = { androidx.compose.material3.Icon(item.icon(), item.label) }, label = { Text(item.label) })
+        } }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Trove demo workspace", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            when (tab) {
+                DemoTab.Home -> {
+                    Text("Your local demo dashboard.")
+                    Text("Saved analyses: $savedCount", style = MaterialTheme.typography.titleLarge)
+                    Button(onClick = { tab = DemoTab.Collections }, Modifier.fillMaxWidth()) { Text("View collections") }
+                    Button(onClick = { tab = DemoTab.Spending }, Modifier.fillMaxWidth()) { Text("View spending") }
                 }
+                DemoTab.Collections -> {
+                    Text("Collections", style = MaterialTheme.typography.titleLarge)
+                    result?.let { analysis -> DemoResultCard(analysis) } ?: Text("Analyze a link from Home to create a collection.")
+                    TextButton(onClick = { tab = DemoTab.Home }) { Text("Add another link") }
+                }
+                DemoTab.Spending -> {
+                    Text("Safe to spend", style = MaterialTheme.typography.titleLarge)
+                    DemoSummary("Monthly demo budget", "₹20,000")
+                    DemoSummary("Spent", "₹0")
+                    Text("Real expense sync is enabled after Firebase setup.")
+                }
+                DemoTab.Profile -> {
+                    Text("Profile", style = MaterialTheme.typography.titleLarge)
+                    Text("Demo account: $DEMO_USERNAME")
+                    Text("This local account does not upload data.")
+                }
+            }
+            if (tab == DemoTab.Home) {
+                Text("Paste an Instagram link and its caption or notes. A URL alone cannot reveal restricted reel contents.")
+                OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Instagram reel or post URL") })
+                OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), minLines = 5, label = { Text("Caption / notes / ingredients") })
+                Button(onClick = { result = analyzeDemo(url, notes); savedCount++ }, enabled = url.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Analyze and organize") }
+                result?.let { DemoResultCard(it) }
             }
         }
     }
 }
+
+private fun DemoTab.icon() = when (this) {
+    DemoTab.Home -> Icons.Default.Home
+    DemoTab.Collections -> Icons.Default.CollectionsBookmark
+    DemoTab.Spending -> Icons.Default.AccountBalanceWallet
+    DemoTab.Profile -> Icons.Default.Person
+}
+
+@Composable private fun DemoSummary(label: String, value: String) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text(label); Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) } } }
+
+@Composable private fun DemoResultCard(analysis: DemoAnalysis) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Collection: ${analysis.collection}", style = MaterialTheme.typography.titleLarge); Text("Status: ${analysis.status}"); if (analysis.ingredients.isNotEmpty()) { Text("Ingredients", fontWeight = FontWeight.Bold); analysis.ingredients.forEach { Text("• $it") } }; Text(analysis.message) } } }
 
 internal data class DemoAnalysis(
     val collection: String,
