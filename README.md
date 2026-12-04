@@ -23,12 +23,18 @@ Trove is a native Android app built with Kotlin, Jetpack Compose (Material 3), F
 
 ## Building & Running
 
-1. Ensure Firebase is provisioned (`app/google-services.json` and `app/src/main/res/values/firebase_config.xml` configured for Firestore, Google Sign-In, App Check, and Firebase AI Logic).
+1. Provision Firebase and place the generated `google-services.json` at `app/google-services.json`. Enable Authentication (Google), Firestore, App Check, and Firebase AI Logic. The checked-in app can compile without this file, but cloud sign-in and sync require it.
 2. Run a debug build with Gradle:
    ```bash
-   gradle :app:assembleDebug
+   ./gradlew :app:assembleDebug
    ```
 3. Run unit & Robolectric tests:
    ```bash
-   gradle :app:testDebugUnitTest
+   ./gradlew :app:testDebugUnitTest
    ```
+4. Run lint:
+   ```bash
+   ./gradlew :app:lintDebug
+   ```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
