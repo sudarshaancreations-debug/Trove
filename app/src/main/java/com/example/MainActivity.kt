@@ -173,10 +173,16 @@ private fun TroveRootApp(
     sharedPayload: SharedIncomingPayload?,
     onConsumeSharedPayload: () -> Unit
 ) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseConfigured = remember { runCatching { Firebase.auth }.isSuccess }
+    var currentUser by remember {
+        mutableStateOf(
+            if (firebaseConfigured) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
     var pendingRegistrationDraft by remember { mutableStateOf<RegistrationProfileDraft?>(null) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(firebaseConfigured) {
+        if (!firebaseConfigured) return@DisposableEffect onDispose { }
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
             if (auth.currentUser == null) {
@@ -194,7 +200,7 @@ private fun TroveRootApp(
                 pendingRegistrationDraft = draft
             },
             onAuthSuccess = {
-                currentUser = Firebase.auth.currentUser
+                currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
             }
         )
     } else {
