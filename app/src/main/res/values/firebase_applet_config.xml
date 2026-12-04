@@ -2,4 +2,6 @@
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-trove-4be51955-4408-44c1-adb8-e09ce0bb38aa</string>
     <string name="recaptcha_site_key" translatable="false">6LcpZzguAAAAAI_uyuFIMMhb6f3u0avftPR387nA</string>
+    <!-- Empty by default: replace with the OAuth web client ID from google-services.json. -->
+    <string name="default_web_client_id" translatable="false"></string>
 </resources>
