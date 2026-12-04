@@ -102,14 +102,14 @@ private fun DemoWorkspace() {
     }
 }
 
-private data class DemoAnalysis(
+internal data class DemoAnalysis(
     val collection: String,
     val status: String,
     val ingredients: List<String>,
     val message: String
 )
 
-private fun analyzeDemo(url: String, notes: String): DemoAnalysis {
+internal fun analyzeDemo(url: String, notes: String): DemoAnalysis {
     val lower = notes.lowercase()
     val collection = when {
         listOf("recipe", "ingredients", "cook", "food", "masala").any(lower::contains) -> "Food & Recipes"
@@ -117,8 +117,9 @@ private fun analyzeDemo(url: String, notes: String): DemoAnalysis {
         listOf("shirt", "dress", "fashion", "shop").any(lower::contains) -> "Fashion & Shopping"
         else -> "Saved Ideas"
     }
-    val ingredients = notes.substringAfter("ingredients:", "")
-        .substringBefore("steps:")
+    val ingredientSection = Regex("(?is)ingredients:\\s*(.*?)(?:\\n\\s*steps:|$)")
+        .find(notes)?.groupValues?.getOrNull(1).orEmpty()
+    val ingredients = ingredientSection
         .split(',', '\n', ';')
         .map(String::trim)
         .filter { it.length in 2..80 }
