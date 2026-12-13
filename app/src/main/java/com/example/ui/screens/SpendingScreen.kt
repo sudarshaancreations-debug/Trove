@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,11 +30,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -49,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,9 +76,12 @@ import com.example.data.domain.FinancialEngine
 import com.example.data.model.ContingencyPlanResult
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseRecord
+import com.example.data.model.RecurringBill
 import com.example.data.model.SavingsGoal
+import com.example.data.model.ScannedReceiptDraft
 import com.example.data.model.SmartAllocationRecommendation
 import com.example.ui.components.ChartPalette
+import com.example.ui.components.CollectionSpendingBreakdownCard
 import com.example.ui.components.DonutSlice
 import com.example.ui.components.EditorialSegmentedPill
 import com.example.ui.components.ElectricLemonButton
@@ -103,9 +115,17 @@ fun SpendingScreen(
     state: TroveDashboardState,
     allocationState: AiTaskState<SmartAllocationRecommendation>,
     contingencyState: AiTaskState<ContingencyPlanResult>,
+    receiptScanState: AiTaskState<ScannedReceiptDraft>,
     onAddExpense: (ExpenseRecord) -> Unit,
+    onUpdateExpense: (ExpenseRecord) -> Unit,
     onConfirmPlannedAsActual: (String) -> Unit,
     onDeleteExpense: (String) -> Unit,
+    onScanReceiptBitmap: (Bitmap) -> Unit,
+    onClearReceiptScan: () -> Unit,
+    onAddRecurringBill: (RecurringBill) -> Unit,
+    onToggleRecurringBillActive: (RecurringBill) -> Unit,
+    onLogRecurringBillForMonth: (RecurringBill, String) -> Unit,
+    onDeleteRecurringBill: (String) -> Unit,
     onUpdateFinancialBaseline: (income: Double, essential: Double, savings: Double, contingency: Double, budgetLimit: Double) -> Unit,
     onSaveCategoryBudget: (ExpenseCategory, Double) -> Unit,
     onAddSavingsGoal: (title: String, target: Double, saved: Double, dateLabel: String) -> Unit,
@@ -117,16 +137,56 @@ fun SpendingScreen(
     onAddCardVariant: (bank: String, variant: String, type: String) -> Unit,
     onDeleteCardVariant: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Overview, 1 = Insights, 2 = Cards
+    var selectedMonthKey by remember { mutableStateOf(FinancialEngine.currentMonthKey()) }
+    var expenseSearchQuery by remember { mutableStateOf("") }
     var showExpenseDialog by remember { mutableStateOf(false) }
+    var editingExpense by remember { mutableStateOf<ExpenseRecord?>(null) }
+    var scannedReceiptDraft by remember { mutableStateOf<ScannedReceiptDraft?>(null) }
+    var showAddBillDialog by remember { mutableStateOf(false) }
     var showBaselineDialog by remember { mutableStateOf(false) }
     var showGoalDialog by remember { mutableStateOf(false) }
     var showAddCardDialog by remember { mutableStateOf(false) }
     var confirmingPlannedExpense by remember { mutableStateOf<ExpenseRecord?>(null) }
     var editingBudgetCategory by remember { mutableStateOf<ExpenseCategory?>(null) }
 
+    val receiptPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            decodeReceiptBitmap(context, uri)?.let { bmp ->
+                onScanReceiptBitmap(bmp)
+            }
+        }
+    }
+
+    LaunchedEffect(receiptScanState) {
+        if (receiptScanState is AiTaskState.Success) {
+            scannedReceiptDraft = receiptScanState.data
+            showExpenseDialog = true
+            onClearReceiptScan()
+        }
+    }
+
     val currency = state.profile.currency
-    val safe = state.safeToSpend
+    val availableMonths = remember(state.expenses) {
+        FinancialEngine.availableMonthKeys(state.expenses)
+    }
+    val monthExpenses = remember(state.expenses, selectedMonthKey) {
+        FinancialEngine.filterExpensesForMonth(state.expenses, selectedMonthKey)
+    }
+    val safe = remember(state.profile, monthExpenses) {
+        FinancialEngine.calculateSafeToSpend(state.profile, monthExpenses)
+    }
+    val collectionBreakdown = remember(state.collections, state.savedItems, monthExpenses, state.budgets) {
+        FinancialEngine.buildCollectionAllocationBreakdown(
+            collections = state.collections,
+            savedItems = state.savedItems,
+            expenses = monthExpenses,
+            budgets = state.budgets
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -154,9 +214,18 @@ fun SpendingScreen(
 
         when (selectedSegment) {
             0 -> {
-                // --- OVERVIEW TAB (Matches User Reference Donut + Budget Card + Safe-to-Spend + Planned vs Actual) ---
+                // Month Switcher Bar (accurate monthly filtering + All Time view)
                 item {
-                    val actualByCategory = state.expenses
+                    MonthFilterBar(
+                        monthKeys = availableMonths,
+                        selectedMonthKey = selectedMonthKey,
+                        onSelectMonth = { selectedMonthKey = it }
+                    )
+                }
+
+                // --- OVERVIEW TAB (Donut + Budget Card + Safe-to-Spend + Planned vs Actual) ---
+                item {
+                    val actualByCategory = monthExpenses
                         .filter { !it.planned }
                         .groupBy { it.category }
                         .mapValues { (_, list) -> list.sumOf { it.finalAmount } }
@@ -171,12 +240,18 @@ fun SpendingScreen(
                         )
                     }
 
+                    val periodLabel = if (selectedMonthKey == FinancialEngine.currentMonthKey()) {
+                        "This Month (Actual)"
+                    } else {
+                        "${FinancialEngine.formatMonthLabel(selectedMonthKey)} (Actual)"
+                    }
+
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "This Month (Actual)",
+                            text = periodLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MutedPlum
                         )
@@ -289,41 +364,116 @@ fun SpendingScreen(
                     }
                 }
 
-                // Quick Action Buttons: Record Expense + Edit Income/Baseline
+                // Quick Action Buttons: Add Expense + AI Scan Bill + Income & Limits
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ElectricLemonButton(
-                            text = "Add Expense",
-                            icon = Icons.Filled.Add,
-                            onClick = { showExpenseDialog = true },
-                            modifier = Modifier
-                                .weight(1.1f)
-                                .testTag("spending_add_expense_button")
-                        )
-                        OutlinedButton(
-                            onClick = { showBaselineDialog = true },
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, RoyalAmethyst),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = PorcelainSurface),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .testTag("spending_edit_income_button")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Income & Limits", color = DeepPlum)
+                            ElectricLemonButton(
+                                text = "Add Expense",
+                                icon = Icons.Filled.Add,
+                                onClick = {
+                                    editingExpense = null
+                                    scannedReceiptDraft = null
+                                    showExpenseDialog = true
+                                },
+                                modifier = Modifier
+                                    .weight(1.05f)
+                                    .testTag("spending_add_expense_button")
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    receiptPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                enabled = receiptScanState !is AiTaskState.Loading,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, RoyalAmethyst),
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = PorcelainSurface),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
+                                    .testTag("spending_scan_receipt_button")
+                            ) {
+                                if (receiptScanState is AiTaskState.Loading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = RoyalAmethyst
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Scanning...", color = DeepPlum)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.DocumentScanner,
+                                        contentDescription = "Scan receipt photo",
+                                        tint = RoyalAmethyst,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Scan Bill", color = DeepPlum)
+                                }
+                            }
+                        }
+
+                        if (receiptScanState is AiTaskState.Error) {
+                            Surface(
+                                color = TerracottaSoft,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = receiptScanState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TerracottaAlert,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = onClearReceiptScan) {
+                                        Text("Dismiss", color = TerracottaAlert)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                // Category-Wise Budgets Card (PRD 2.2 & 5.1)
+                // Interactive Canvas Spending Breakdown Across Saved Lifestyle Collections
+                item {
+                    CollectionSpendingBreakdownCard(
+                        slices = collectionBreakdown,
+                        currency = currency,
+                        onEditCategoryBudget = { editingBudgetCategory = it }
+                    )
+                }
+
+                // Recurring Bills & Subscriptions Tracker
+                item {
+                    RecurringBillsCard(
+                        bills = state.recurringBills,
+                        currency = currency,
+                        activeMonthKey = selectedMonthKey,
+                        onAddBillClick = { showAddBillDialog = true },
+                        onLogBillForMonth = { bill -> onLogRecurringBillForMonth(bill, selectedMonthKey) },
+                        onToggleActive = onToggleRecurringBillActive,
+                        onDeleteBill = onDeleteRecurringBill
+                    )
+                }
+
+                // Category-Wise Budgets Card (PRD 2.2 & 5.1 — includes Wellness)
                 item {
                     val budgetCategories = listOf(
                         ExpenseCategory.FOOD,
                         ExpenseCategory.TRAVEL,
                         ExpenseCategory.SHOPPING,
+                        ExpenseCategory.WELLNESS,
                         ExpenseCategory.ENTERTAINMENT,
                         ExpenseCategory.STREET_FOOD,
                         ExpenseCategory.ESSENTIAL,
@@ -332,8 +482,8 @@ fun SpendingScreen(
                     val budgetByKey = remember(state.budgets) {
                         state.budgets.associateBy { it.category }
                     }
-                    val actualSpentByCat = remember(state.expenses) {
-                        state.expenses.filter { !it.planned }
+                    val actualSpentByCat = remember(monthExpenses) {
+                        monthExpenses.filter { !it.planned }
                             .groupBy { it.category }
                             .mapValues { (_, list) -> list.sumOf { it.finalAmount } }
                     }
@@ -453,11 +603,24 @@ fun SpendingScreen(
                     }
                 }
 
-                // Planned vs Actual Expenses (Strict Separation — PRD 5.1 & 6.4)
+                // Planned vs Actual Expenses (Strict Separation + Search + Edit)
                 item {
-                    var showPlanned by remember { mutableStateOf(true) }
-                    val plannedList = state.expenses.filter { it.planned }
-                    val actualList = state.expenses.filter { !it.planned }
+                    var showPlanned by remember { mutableStateOf(false) }
+                    val query = expenseSearchQuery.trim()
+                    val filteredMonthExpenses = remember(monthExpenses, query) {
+                        if (query.isBlank()) {
+                            monthExpenses
+                        } else {
+                            monthExpenses.filter { exp ->
+                                exp.title.contains(query, ignoreCase = true) ||
+                                    exp.merchantName.contains(query, ignoreCase = true) ||
+                                    ExpenseCategory.fromKey(exp.category).label.contains(query, ignoreCase = true) ||
+                                    exp.note.contains(query, ignoreCase = true)
+                            }
+                        }
+                    }
+                    val plannedList = filteredMonthExpenses.filter { it.planned }
+                    val actualList = filteredMonthExpenses.filter { !it.planned }
                     val visibleExpenses = if (showPlanned) plannedList else actualList
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -469,15 +632,6 @@ fun SpendingScreen(
                             Text("Expenses", style = MaterialTheme.typography.titleLarge, color = DeepPlum)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilterChip(
-                                    selected = showPlanned,
-                                    onClick = { showPlanned = true },
-                                    label = { Text("Planned (${plannedList.size})") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = RoyalAmethyst,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                )
-                                FilterChip(
                                     selected = !showPlanned,
                                     onClick = { showPlanned = false },
                                     label = { Text("Actual (${actualList.size})") },
@@ -486,13 +640,49 @@ fun SpendingScreen(
                                         selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                     )
                                 )
+                                FilterChip(
+                                    selected = showPlanned,
+                                    onClick = { showPlanned = true },
+                                    label = { Text("Planned (${plannedList.size})") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = RoyalAmethyst,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                )
                             }
                         }
+
+                        OutlinedTextField(
+                            value = expenseSearchQuery,
+                            onValueChange = { expenseSearchQuery = it },
+                            placeholder = { Text("Search expenses by title, merchant, or category...") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Search, contentDescription = null, tint = MutedPlum)
+                            },
+                            trailingIcon = {
+                                if (expenseSearchQuery.isNotBlank()) {
+                                    IconButton(onClick = { expenseSearchQuery = "" }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = MutedPlum)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("spending_expense_search_input")
+                        )
 
                         if (visibleExpenses.isEmpty()) {
                             PorcelainCard(modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = if (showPlanned) "No planned expenses yet." else "No confirmed actual expenses yet.",
+                                    text = if (query.isNotBlank()) {
+                                        "No expenses match \"$query\"."
+                                    } else if (showPlanned) {
+                                        "No planned expenses for ${FinancialEngine.formatMonthLabel(selectedMonthKey)}."
+                                    } else {
+                                        "No confirmed actual expenses for ${FinancialEngine.formatMonthLabel(selectedMonthKey)}."
+                                    },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = DeepPlum
                                 )
@@ -500,7 +690,7 @@ fun SpendingScreen(
                                     text = if (showPlanned) {
                                         "Planned expenses stay separate from actual spending until you explicitly confirm them."
                                     } else {
-                                        "Tap Add Expense or confirm a planned item to track actual spending."
+                                        "Tap Add Expense, Scan Bill, or confirm a planned item to track actual spending."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MutedPlum
@@ -534,6 +724,13 @@ fun SpendingScreen(
                                                     color = RoyalAmethyst
                                                 )
                                             }
+                                            if (exp.note.isNotBlank()) {
+                                                Text(
+                                                    text = exp.note,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MutedPlum
+                                                )
+                                            }
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
@@ -541,7 +738,7 @@ fun SpendingScreen(
                                                 style = MaterialTheme.typography.titleMedium,
                                                 color = DeepPlum
                                             )
-                                            Row {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
                                                 if (exp.planned) {
                                                     TextButton(
                                                         onClick = { confirmingPlannedExpense = exp },
@@ -549,6 +746,23 @@ fun SpendingScreen(
                                                     ) {
                                                         Text("Mark Actual", color = SageSuccess, style = MaterialTheme.typography.labelSmall)
                                                     }
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        editingExpense = exp
+                                                        scannedReceiptDraft = null
+                                                        showExpenseDialog = true
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .testTag("edit_expense_${exp.id}")
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Edit,
+                                                        contentDescription = "Edit expense",
+                                                        tint = RoyalAmethyst,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
                                                 }
                                                 IconButton(
                                                     onClick = { onDeleteExpense(exp.id) },
@@ -1084,12 +1298,35 @@ fun SpendingScreen(
 
     // --- DIALOGS ---
     if (showExpenseDialog) {
-        AddExpenseDialog(
+        EditOrAddExpenseDialog(
             currency = currency,
-            onDismiss = { showExpenseDialog = false },
-            onSave = { exp ->
-                onAddExpense(exp)
+            existingExpense = editingExpense,
+            scannedDraft = scannedReceiptDraft,
+            onDismiss = {
                 showExpenseDialog = false
+                editingExpense = null
+                scannedReceiptDraft = null
+            },
+            onSave = { exp ->
+                if (editingExpense != null) {
+                    onUpdateExpense(exp)
+                } else {
+                    onAddExpense(exp)
+                }
+                showExpenseDialog = false
+                editingExpense = null
+                scannedReceiptDraft = null
+            }
+        )
+    }
+
+    if (showAddBillDialog) {
+        AddRecurringBillDialog(
+            currency = currency,
+            onDismiss = { showAddBillDialog = false },
+            onSave = { bill ->
+                onAddRecurringBill(bill)
+                showAddBillDialog = false
             }
         )
     }
@@ -1198,101 +1435,7 @@ fun SpendingScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddExpenseDialog(
-    currency: String,
-    onDismiss: () -> Unit,
-    onSave: (ExpenseRecord) -> Unit
-) {
-    var title by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
-    var merchant by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(ExpenseCategory.FOOD) }
-    var planned by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Record Expense", color = DeepPlum) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !planned,
-                        onClick = { planned = false },
-                        label = { Text("Actual") }
-                    )
-                    FilterChip(
-                        selected = planned,
-                        onClick = { planned = true },
-                        label = { Text("Planned") }
-                    )
-                }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
-                    label = { Text("Amount ($currency)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = merchant,
-                    onValueChange = { merchant = it },
-                    label = { Text("Merchant (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        ExpenseCategory.ESSENTIAL,
-                        ExpenseCategory.FOOD,
-                        ExpenseCategory.STREET_FOOD,
-                        ExpenseCategory.SHOPPING,
-                        ExpenseCategory.TRAVEL,
-                        ExpenseCategory.ENTERTAINMENT,
-                        ExpenseCategory.OTHER
-                    ).forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            label = { Text(cat.label) }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amt = amount.toDoubleOrNull() ?: 0.0
-                    if (title.isNotBlank() && amt > 0.0) {
-                        onSave(
-                            ExpenseRecord(
-                                title = title,
-                                category = selectedCategory.key,
-                                originalAmount = amt,
-                                discountAmount = 0.0,
-                                finalAmount = amt,
-                                planned = planned,
-                                merchantName = merchant
-                            )
-                        )
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalAmethyst)
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
 
 @Composable
 private fun EditFinancialBaselineDialog(

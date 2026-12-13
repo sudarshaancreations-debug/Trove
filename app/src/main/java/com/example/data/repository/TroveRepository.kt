@@ -9,6 +9,7 @@ import com.example.data.model.CoreCategory
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseRecord
 import com.example.data.model.LifeCalendarEvent
+import com.example.data.model.RecurringBill
 import com.example.data.model.SavedContentItem
 import com.example.data.model.SavingsGoal
 import com.example.data.model.UserCardVariant
@@ -104,7 +105,8 @@ class TroveRepository(
                 "core_food_recipes" to CoreCategory.FOOD_RECIPES,
                 "core_fashion_shopping" to CoreCategory.FASHION_SHOPPING,
                 "core_movies" to CoreCategory.MOVIES,
-                "core_street_food" to CoreCategory.STREET_FOOD
+                "core_street_food" to CoreCategory.STREET_FOOD,
+                "core_wellness" to CoreCategory.WELLNESS
             )
             val missingSeeds = coreSeeds.filter { (docId, _) -> docId !in existingIds }
             if (missingSeeds.isNotEmpty()) {
@@ -171,6 +173,9 @@ class TroveRepository(
 
     fun observeCalendarEvents(uid: String): Flow<List<LifeCalendarEvent>> =
         observeSubcollection(uid, "calendar_events", LifeCalendarEvent::class.java, maxDocs = 200L)
+
+    fun observeRecurringBills(uid: String): Flow<List<RecurringBill>> =
+        observeSubcollection(uid, "recurring_bills", RecurringBill::class.java, maxDocs = 100L)
 
     private fun <T> observeSubcollection(
         uid: String,
@@ -493,12 +498,105 @@ class TroveRepository(
         }
     }
 
+    suspend fun updateExpense(expense: ExpenseRecord): Result<Unit> {
+        val expenseId = expense.id
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/expenses/$expenseId"
+        return try {
+            val uid = requireUserId()
+            require(expenseId.isNotBlank())
+            val safeOriginal = expense.originalAmount.coerceIn(0.0, 100000000.0)
+            val safeDiscount = expense.discountAmount.coerceIn(0.0, safeOriginal)
+            val safeFinal = (safeOriginal - safeDiscount).coerceAtLeast(0.0)
+            val docRef = userDoc(uid).collection("expenses").document(expenseId)
+            path = docRef.path
+            docRef.update(
+                mapOf(
+                    "title" to expense.title.trim().ifBlank { "Expense" }.take(120),
+                    "category" to ExpenseCategory.fromKey(expense.category).key,
+                    "originalAmount" to safeOriginal,
+                    "discountAmount" to safeDiscount,
+                    "finalAmount" to safeFinal,
+                    "appliedCardLabel" to expense.appliedCardLabel.trim().take(100),
+                    "planned" to expense.planned,
+                    "merchantName" to expense.merchantName.trim().take(120),
+                    "note" to expense.note.trim().take(300),
+                    "expenseDateMillis" to expense.expenseDateMillis.coerceAtLeast(0L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteExpense(expenseId: String): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/expenses/$expenseId"
         return try {
             val uid = requireUserId()
             require(expenseId.isNotBlank())
             val docRef = userDoc(uid).collection("expenses").document(expenseId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- RECURRING BILLS & SUBSCRIPTIONS ---
+    suspend fun addRecurringBill(bill: RecurringBill): Result<String> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/recurring_bills"
+        return try {
+            val uid = requireUserId()
+            val docRef = userDoc(uid).collection("recurring_bills").document()
+            path = docRef.path
+            docRef.set(bill.toCreateMap(uid)).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateRecurringBill(
+        billId: String,
+        active: Boolean? = null,
+        lastLoggedMonthKey: String? = null
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/recurring_bills/$billId"
+        return try {
+            val uid = requireUserId()
+            require(billId.isNotBlank())
+            val docRef = userDoc(uid).collection("recurring_bills").document(billId)
+            path = docRef.path
+            val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            active?.let { updates["active"] = it }
+            lastLoggedMonthKey?.let { updates["lastLoggedMonthKey"] = it.trim().take(10) }
+            docRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteRecurringBill(billId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/recurring_bills/$billId"
+        return try {
+            val uid = requireUserId()
+            require(billId.isNotBlank())
+            val docRef = userDoc(uid).collection("recurring_bills").document(billId)
             path = docRef.path
             docRef.delete().await()
             Result.success(Unit)
@@ -756,7 +854,12 @@ class TroveRepository(
                 "budgets",
                 "savings_goals",
                 "cards",
-                "calendar_events"
+                "calendar_events",
+                "food_spots",
+                "food_lists",
+                "followed_foodies",
+                "subscription",
+                "recurring_bills"
             )
             for (sub in subcollections) {
                 val snap = userDoc(uid).collection(sub).get().await()

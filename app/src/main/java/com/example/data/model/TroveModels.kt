@@ -43,6 +43,12 @@ enum class CoreCategory(
         defaultDescription = "Stalls, local dishes, map directions & food trails",
         expenseCategory = "STREET_FOOD"
     ),
+    WELLNESS(
+        key = "WELLNESS",
+        displayName = "Wellness",
+        defaultDescription = "Fitness, skincare, health routines, spa & mindfulness",
+        expenseCategory = "WELLNESS"
+    ),
     CUSTOM(
         key = "CUSTOM",
         displayName = "Custom",
@@ -63,6 +69,7 @@ enum class ExpenseCategory(val key: String, val label: String) {
     SHOPPING("SHOPPING", "Shopping"),
     ENTERTAINMENT("ENTERTAINMENT", "Entertainment"),
     STREET_FOOD("STREET_FOOD", "Street Food"),
+    WELLNESS("WELLNESS", "Wellness"),
     SAVINGS("SAVINGS", "Savings"),
     CONTINGENCY("CONTINGENCY", "Contingency"),
     OTHER("OTHER", "Others");
@@ -379,6 +386,44 @@ data class LifeCalendarEvent(
     )
 }
 
+@Keep
+@IgnoreExtraProperties
+data class RecurringBill(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val category: String = ExpenseCategory.ESSENTIAL.key,
+    val amount: Double = 0.0,
+    val dueDayOfMonth: Int = 1,
+    val merchantName: String = "",
+    val active: Boolean = true,
+    val lastLoggedMonthKey: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(uid: String): Map<String, Any> = mapOf(
+        "userId" to uid,
+        "title" to title.trim().ifBlank { "Monthly Bill" }.take(100),
+        "category" to ExpenseCategory.fromKey(category).key,
+        "amount" to amount.coerceIn(0.0, 100000000.0),
+        "dueDayOfMonth" to dueDayOfMonth.coerceIn(1, 31),
+        "merchantName" to merchantName.trim().take(120),
+        "active" to active,
+        "lastLoggedMonthKey" to lastLoggedMonthKey.trim().take(10),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+data class ScannedReceiptDraft(
+    val title: String,
+    val merchantName: String,
+    val originalAmount: Double,
+    val discountAmount: Double,
+    val category: String,
+    val note: String
+)
+
 // --- DOMAIN & AI OUTPUT MODELS ---
 
 data class MerchantDiscountOffer(
@@ -422,6 +467,25 @@ data class SafeToSpendSummary(
     val budgetUsedRatio: Float,
     val assumptions: List<String>
 )
+
+data class CollectionAllocationSlice(
+    val collectionId: String,
+    val collectionName: String,
+    val categoryKey: String,
+    val expenseCategoryKey: String,
+    val savedItemsCount: Int,
+    val savedWishlistEstimate: Double,
+    val allocatedBudget: Double,
+    val actualSpent: Double,
+    val plannedSpent: Double
+) {
+    val totalTrackedSpend: Double get() = actualSpent + plannedSpent
+    val utilizationRatio: Float
+        get() = if (allocatedBudget > 0.0) (actualSpent / allocatedBudget).toFloat().coerceAtLeast(0f) else 0f
+    val committedRatio: Float
+        get() = if (allocatedBudget > 0.0) (totalTrackedSpend / allocatedBudget).toFloat().coerceAtLeast(0f) else 0f
+    val remainingBudget: Double get() = allocatedBudget - actualSpent
+}
 
 data class MoneySavingAlert(
     val id: String,

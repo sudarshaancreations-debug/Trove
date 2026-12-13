@@ -1,5 +1,8 @@
 package com.example
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -7,7 +10,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,19 +29,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -56,29 +68,38 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.NetworkStatusMonitor
 import com.example.core.TroveNotificationHelper
 import com.example.core.TrovePreferences
 import com.example.data.domain.FinancialEngine
 import com.example.data.firebase.configureAppCheck
 import com.example.data.firebase.signOutUser
+import com.example.data.model.FoodSpotRank
+import com.example.data.model.FoodVisitStatus
 import com.example.data.model.SavedContentItem
+import com.example.data.model.TasteSentimentTier
 import com.example.data.repository.GeminiAiService
+import com.example.data.repository.SubscriptionRepository
+import com.example.data.repository.TasteRepository
 import com.example.data.repository.TroveRepository
 import com.example.ui.components.TroveBottomBar
 import com.example.ui.components.TroveNavigationRail
 import com.example.ui.components.TroveTab
+import com.example.ui.preview.LocalPreviewShell
 import com.example.ui.screens.AddContentScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CollectionsScreen
-import com.example.ui.screens.DemoModeScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LifeCalendarScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SpendingScreen
+import com.example.ui.screens.TrovePlansDialog
 import com.example.ui.screens.auth.RegistrationProfileDraft
+import com.example.ui.screens.taste.TasteClubScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalTroveColors
 import com.example.ui.theme.TroveTheme
+import com.example.ui.viewmodel.TasteClubViewModel
 import com.example.ui.viewmodel.TroveViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -174,20 +195,17 @@ private fun TroveRootApp(
     sharedPayload: SharedIncomingPayload?,
     onConsumeSharedPayload: () -> Unit
 ) {
-    val firebaseConfigured = remember { runCatching { Firebase.auth }.isSuccess }
-    var currentUser by remember {
-        mutableStateOf(
-            if (firebaseConfigured) runCatching { Firebase.auth.currentUser }.getOrNull() else null
-        )
-    }
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var pendingRegistrationDraft by remember { mutableStateOf<RegistrationProfileDraft?>(null) }
+    var useLocalDebugPreview by remember { mutableStateOf(BuildConfig.DEBUG) }
 
-    DisposableEffect(firebaseConfigured) {
-        if (!firebaseConfigured) return@DisposableEffect onDispose { }
+    DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
             if (auth.currentUser == null) {
                 pendingRegistrationDraft = null
+            } else {
+                useLocalDebugPreview = false
             }
         }
         Firebase.auth.addAuthStateListener(listener)
@@ -195,32 +213,53 @@ private fun TroveRootApp(
     }
 
     val user = currentUser
-    if (!firebaseConfigured) {
-        DemoModeScreen()
-    } else if (user == null) {
-        AuthScreen(
-            onPendingRegistrationDraftChange = { draft ->
-                pendingRegistrationDraft = draft
-            },
-            onAuthSuccess = {
-                currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+    when {
+        user != null -> {
+            val uid = user.uid
+            // Key composition & ViewModel strictly by authenticated UID so account switches reset cleanly
+            key(uid) {
+                TroveAuthenticatedShell(
+                    currentUserId = uid,
+                    displayName = pendingRegistrationDraft?.displayName
+                        ?: user.displayName.orEmpty().ifBlank { "Explorer" },
+                    email = user.email.orEmpty(),
+                    photoUrl = user.photoUrl?.toString(),
+                    registrationDraft = pendingRegistrationDraft,
+                    themeMode = themeMode,
+                    onThemeModeChange = onThemeModeChange,
+                    sharedPayload = sharedPayload,
+                    onConsumeSharedPayload = onConsumeSharedPayload
+                )
             }
-        )
-    } else {
-        val uid = user.uid
-        // Key composition & ViewModel strictly by authenticated UID so account switches reset cleanly
-        key(uid) {
-            TroveAuthenticatedShell(
-                currentUserId = uid,
-                displayName = pendingRegistrationDraft?.displayName
-                    ?: user.displayName.orEmpty().ifBlank { "Explorer" },
-                email = user.email.orEmpty(),
-                photoUrl = user.photoUrl?.toString(),
-                registrationDraft = pendingRegistrationDraft,
+        }
+
+        BuildConfig.DEBUG && useLocalDebugPreview -> {
+            LocalPreviewShell(
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
-                sharedPayload = sharedPayload,
-                onConsumeSharedPayload = onConsumeSharedPayload
+                sharedUrl = sharedPayload?.url,
+                sharedText = sharedPayload?.text,
+                sharedImageUri = sharedPayload?.imageUri,
+                sharedFileUri = sharedPayload?.fileUri,
+                sharedFileMime = sharedPayload?.fileMime,
+                onConsumeSharedPayload = onConsumeSharedPayload,
+                onRequestSignIn = { useLocalDebugPreview = false }
+            )
+        }
+
+        else -> {
+            AuthScreen(
+                onPendingRegistrationDraftChange = { draft ->
+                    pendingRegistrationDraft = draft
+                },
+                onAuthSuccess = {
+                    currentUser = Firebase.auth.currentUser
+                },
+                onContinueLocalPreview = if (BuildConfig.DEBUG) {
+                    { useLocalDebugPreview = true }
+                } else {
+                    null
+                }
             )
         }
     }
@@ -254,7 +293,9 @@ private fun TroveAuthenticatedShell(
                 val db = FirebaseFirestore.getInstance(databaseId)
                 TroveViewModel(
                     repository = TroveRepository(db),
+                    subscriptionRepository = SubscriptionRepository(db),
                     aiService = GeminiAiService(),
+                    appContext = app.applicationContext,
                     currentUserId = currentUserId,
                     initialDisplayName = displayName,
                     initialEmail = email,
@@ -264,8 +305,43 @@ private fun TroveAuthenticatedShell(
         }
     )
 
+    val tasteViewModel: TasteClubViewModel = viewModel(
+        key = "taste_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                TasteClubViewModel(
+                    tasteRepository = TasteRepository(db),
+                    subscriptionRepository = SubscriptionRepository(db),
+                    aiService = GeminiAiService(),
+                    appContext = app.applicationContext,
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val subscriptionQuota by viewModel.subscriptionQuota.collectAsStateWithLifecycle()
+    val billingState by viewModel.billingState.collectAsStateWithLifecycle()
+    val vmQuotaBanner by viewModel.quotaLimitBanner.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hostActivity = remember(context) { context.findActivity() }
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshPlayBillingOnResume()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val analysisState by viewModel.analysisState.collectAsStateWithLifecycle()
     val allocationState by viewModel.allocationState.collectAsStateWithLifecycle()
     val contingencyState by viewModel.contingencyState.collectAsStateWithLifecycle()
@@ -273,17 +349,31 @@ private fun TroveAuthenticatedShell(
     val recommendationsState by viewModel.recommendationsState.collectAsStateWithLifecycle()
     val categoryActionState by viewModel.categoryActionState.collectAsStateWithLifecycle()
     val planBuilderState by viewModel.planBuilderState.collectAsStateWithLifecycle()
+    val receiptScanState by viewModel.receiptScanState.collectAsStateWithLifecycle()
+    val groundedResearchState by viewModel.groundedResearchState.collectAsStateWithLifecycle()
     val retryingItemId by viewModel.retryingItemId.collectAsStateWithLifecycle()
+    val isOnline by remember(context) { NetworkStatusMonitor.observeIsOnline(context) }
+        .collectAsStateWithLifecycle(initialValue = true)
+
+    val tasteState by tasteViewModel.uiState.collectAsStateWithLifecycle()
+    val tasteSnackbar by tasteViewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val tasteQuotaBanner by tasteViewModel.quotaLimitBanner.collectAsStateWithLifecycle()
+    val palateAiState by tasteViewModel.palateAiState.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableStateOf(TroveTab.HOME) }
     var targetCollectionId by remember { mutableStateOf<String?>(null) }
     var targetItem by remember { mutableStateOf<SavedContentItem?>(null) }
     var showFullCalendar by remember { mutableStateOf(false) }
+    var showTasteClub by remember { mutableStateOf(false) }
+    var showPlansDialog by remember { mutableStateOf(false) }
+
+    val activeQuotaBanner = vmQuotaBanner ?: tasteQuotaBanner
 
     val snackbarHostState = remember { SnackbarHostState() }
 
     val onSelectNavTab: (TroveTab) -> Unit = { tab ->
         showFullCalendar = false
+        showTasteClub = false
         selectedTab = tab
         if (tab != TroveTab.COLLECTIONS) {
             targetCollectionId = null
@@ -295,6 +385,7 @@ private fun TroveAuthenticatedShell(
     LaunchedEffect(sharedPayload) {
         if (sharedPayload != null) {
             showFullCalendar = false
+            showTasteClub = false
             selectedTab = TroveTab.ADD
         }
     }
@@ -307,11 +398,27 @@ private fun TroveAuthenticatedShell(
         }
     }
 
+    LaunchedEffect(tasteSnackbar) {
+        val msg = tasteSnackbar
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            tasteViewModel.clearSnackbar()
+        }
+    }
+
     LaunchedEffect(dashboardState.errorMessage) {
         val err = dashboardState.errorMessage
         if (!err.isNullOrBlank()) {
             snackbarHostState.showSnackbar(err)
             viewModel.clearStreamError()
+        }
+    }
+
+    LaunchedEffect(tasteState.errorMessage) {
+        val err = tasteState.errorMessage
+        if (!err.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(err)
+            tasteViewModel.clearStreamError()
         }
     }
 
@@ -347,16 +454,48 @@ private fun TroveAuthenticatedShell(
                     )
                 }
 
-                Box(
-                    contentAlignment = Alignment.TopCenter,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
                 ) {
+                    AnimatedVisibility(visible = !isOnline) {
+                        Surface(
+                            color = tc.warningSoft,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("offline_mode_banner")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudOff,
+                                    contentDescription = "Offline mode",
+                                    tint = tc.warning,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Offline mode · Changes sync automatically when reconnected",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tc.warning,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .widthIn(max = 860.dp)
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxWidth()
                     ) {
                         if (dashboardState.isLoading) {
                             Column(
@@ -385,7 +524,11 @@ private fun TroveAuthenticatedShell(
                                 )
                             }
                         } else {
-                            val activeRouteKey = if (showFullCalendar) "CALENDAR" else selectedTab.name
+                            val activeRouteKey = when {
+                                showFullCalendar -> "CALENDAR"
+                                showTasteClub -> "TASTE_CLUB"
+                                else -> selectedTab.name
+                            }
                             AnimatedContent(
                                 targetState = activeRouteKey,
                                 transitionSpec = {
@@ -404,6 +547,11 @@ private fun TroveAuthenticatedShell(
                                         onAddEvent = { evt ->
                                             viewModel.addCalendarEvent(evt)
                                             if (dashboardState.profile.notificationsEnabled) {
+                                                TroveNotificationHelper.scheduleCalendarReminder(
+                                                    context = context,
+                                                    event = evt,
+                                                    currency = dashboardState.profile.currency
+                                                )
                                                 TroveNotificationHelper.postNotification(
                                                     context = context,
                                                     notificationId = (evt.title + evt.dateIso).hashCode(),
@@ -416,6 +564,49 @@ private fun TroveAuthenticatedShell(
                                         onToggleCompleted = viewModel::toggleCalendarEventCompleted,
                                         onDeleteEvent = viewModel::deleteCalendarEvent
                                     )
+                                } else if (routeKey == "TASTE_CLUB") {
+                                    TasteClubScreen(
+                                        state = tasteState,
+                                        currentUserId = currentUserId,
+                                        authorDisplayName = dashboardState.profile.displayName.ifBlank { displayName },
+                                        safeToSpend = dashboardState.safeToSpend.safeToSpend,
+                                        currency = dashboardState.profile.currency,
+                                        palateAiState = palateAiState,
+                                        onBack = { showTasteClub = false },
+                                        onSaveFoodSpot = tasteViewModel::saveFoodSpot,
+                                        onRecordHeadToHeadWin = tasteViewModel::recordHeadToHeadWin,
+                                        onDeleteFoodSpot = tasteViewModel::deleteFoodSpot,
+                                        onCreateFoodList = tasteViewModel::createFoodList,
+                                        onToggleSpotInList = tasteViewModel::toggleSpotInList,
+                                        onDeleteFoodList = tasteViewModel::deleteFoodList,
+                                        onToggleClink = tasteViewModel::toggleClink,
+                                        onToggleFollowAuthor = tasteViewModel::toggleFollowAuthor,
+                                        onBookmarkFeedPost = tasteViewModel::bookmarkFeedPostToWantToTry,
+                                        onBookmarkLeaderboardEntry = tasteViewModel::bookmarkLeaderboardEntry,
+                                        onObservePostComments = tasteViewModel::observeCommentsForPost,
+                                        onAddComment = tasteViewModel::addComment,
+                                        onDeleteComment = tasteViewModel::deleteComment,
+                                        onDeleteOwnCommunityPost = tasteViewModel::deleteOwnCommunityPost,
+                                        onGeneratePalateMatches = {
+                                            tasteViewModel.generateAiPalateMatches(
+                                                safeToSpend = dashboardState.safeToSpend.safeToSpend,
+                                                currency = dashboardState.profile.currency
+                                            )
+                                        },
+                                        onLogDiningExpense = viewModel::addExpense,
+                                        onRepositionSpot = tasteViewModel::repositionFoodSpot,
+                                        groundedResearchState = groundedResearchState,
+                                        onRunGroundedResearch = { q, mode, lat, lng ->
+                                            viewModel.runGroundedResearch(
+                                                query = q,
+                                                mode = mode,
+                                                rankedSpots = tasteState.beenSpots,
+                                                userLatitude = lat,
+                                                userLongitude = lng
+                                            )
+                                        },
+                                        onClearGroundedResearch = viewModel::clearGroundedResearch
+                                    )
                                 } else {
                                     when (TroveTab.valueOf(routeKey)) {
                                         TroveTab.HOME -> {
@@ -423,8 +614,19 @@ private fun TroveAuthenticatedShell(
                                                 state = dashboardState,
                                                 searchState = searchState,
                                                 recommendationsState = recommendationsState,
+                                                groundedResearchState = groundedResearchState,
                                                 onSearchSubmit = viewModel::runSmartSearch,
                                                 onClearSearch = viewModel::clearSearchState,
+                                                onRunGroundedResearch = { q, mode, lat, lng ->
+                                                    viewModel.runGroundedResearch(
+                                                        query = q,
+                                                        mode = mode,
+                                                        rankedSpots = tasteState.beenSpots,
+                                                        userLatitude = lat,
+                                                        userLongitude = lng
+                                                    )
+                                                },
+                                                onClearGroundedResearch = viewModel::clearGroundedResearch,
                                                 onRefreshRecommendations = viewModel::refreshLifestyleRecommendations,
                                                 onNavigateTab = { selectedTab = it },
                                                 onOpenCollection = { colId ->
@@ -437,7 +639,15 @@ private fun TroveAuthenticatedShell(
                                                     targetCollectionId = item.primaryCollectionId
                                                     selectedTab = TroveTab.COLLECTIONS
                                                 },
-                                                onOpenCalendar = { showFullCalendar = true }
+                                                onOpenCalendar = {
+                                                    showTasteClub = false
+                                                    showFullCalendar = true
+                                                },
+                                                rankedSpotsCount = tasteState.beenSpots.size,
+                                                onOpenTasteClub = {
+                                                    showFullCalendar = false
+                                                    showTasteClub = true
+                                                }
                                             )
                                         }
 
@@ -446,6 +656,7 @@ private fun TroveAuthenticatedShell(
                                                 state = dashboardState,
                                                 allocationState = allocationState,
                                                 contingencyState = contingencyState,
+                                                receiptScanState = receiptScanState,
                                                 onAddExpense = { exp ->
                                                     viewModel.addExpense(exp)
                                                     if (!exp.planned && dashboardState.profile.notificationsEnabled) {
@@ -462,8 +673,24 @@ private fun TroveAuthenticatedShell(
                                                         }
                                                     }
                                                 },
+                                                onUpdateExpense = viewModel::updateExpense,
                                                 onConfirmPlannedAsActual = viewModel::confirmPlannedExpenseAsActual,
                                                 onDeleteExpense = viewModel::deleteExpense,
+                                                onScanReceiptBitmap = viewModel::scanReceiptPhoto,
+                                                onClearReceiptScan = viewModel::clearReceiptScanState,
+                                                onAddRecurringBill = { bill ->
+                                                    viewModel.addRecurringBill(bill)
+                                                    if (dashboardState.profile.notificationsEnabled) {
+                                                        TroveNotificationHelper.scheduleRecurringBillReminder(
+                                                            context = context,
+                                                            bill = bill,
+                                                            currency = dashboardState.profile.currency
+                                                        )
+                                                    }
+                                                },
+                                                onToggleRecurringBillActive = viewModel::toggleRecurringBillActive,
+                                                onLogRecurringBillForMonth = viewModel::logRecurringBillForMonth,
+                                                onDeleteRecurringBill = viewModel::deleteRecurringBill,
                                                 onUpdateFinancialBaseline = { inc, ess, sav, cont, bud ->
                                                     viewModel.updateProfileSettings(
                                                         monthlyIncome = inc,
@@ -531,6 +758,11 @@ private fun TroveAuthenticatedShell(
                                                 onAddCalendarEvent = { evt ->
                                                     viewModel.addCalendarEvent(evt)
                                                     if (dashboardState.profile.notificationsEnabled) {
+                                                        TroveNotificationHelper.scheduleCalendarReminder(
+                                                            context = context,
+                                                            event = evt,
+                                                            currency = dashboardState.profile.currency
+                                                        )
                                                         TroveNotificationHelper.postNotification(
                                                             context = context,
                                                             notificationId = (evt.title + evt.dateIso).hashCode(),
@@ -538,6 +770,35 @@ private fun TroveAuthenticatedShell(
                                                             body = "${evt.dateIso} ${evt.timeSlot}${if (evt.locationName.isNotBlank()) " · ${evt.locationName}" else ""}"
                                                         )
                                                     }
+                                                },
+                                                onPinToTasteClub = { savedItem ->
+                                                    val locParts = savedItem.locationName
+                                                        .split(",")
+                                                        .map { it.trim() }
+                                                        .filter { it.isNotBlank() }
+                                                    val city = locParts.lastOrNull()?.take(60) ?: "Bengaluru"
+                                                    val neighborhood = if (locParts.size > 1) locParts.first().take(80) else ""
+                                                    val dishes = savedItem.entities
+                                                        .filter { it.entityType in listOf("FOOD_ITEM", "RECIPE") }
+                                                        .map { it.name }
+                                                        .ifEmpty { savedItem.tags.take(3) }
+                                                    val spot = FoodSpotRank(
+                                                        restaurantName = savedItem.title.take(100),
+                                                        city = city,
+                                                        neighborhood = neighborhood,
+                                                        cuisine = if (savedItem.primaryCategory == "STREET_FOOD") "Street Food" else "Local",
+                                                        visitStatus = FoodVisitStatus.WANT_TO_TRY.key,
+                                                        sentimentTier = TasteSentimentTier.LOVED.key,
+                                                        rankScore = 0.0,
+                                                        signatureDishes = dishes,
+                                                        unfilteredNote = savedItem.summary.take(380),
+                                                        estimatedCostForTwo = savedItem.estimatedCost.coerceIn(0.0, 10000000.0)
+                                                    )
+                                                    tasteViewModel.saveFoodSpot(
+                                                        spot = spot,
+                                                        authorDisplayName = dashboardState.profile.displayName.ifBlank { displayName },
+                                                        alsoPublishToFeed = false
+                                                    )
                                                 }
                                             )
                                         }
@@ -568,7 +829,9 @@ private fun TroveAuthenticatedShell(
                                                     viewModel.deleteAccountData {
                                                         signOutUser(credentialManager, scope)
                                                     }
-                                                }
+                                                },
+                                                subscriptionQuota = subscriptionQuota,
+                                                onOpenPlans = { showPlansDialog = true }
                                             )
                                         }
                                     }
@@ -579,5 +842,47 @@ private fun TroveAuthenticatedShell(
                 }
             }
         }
+
+        if (showPlansDialog || !activeQuotaBanner.isNullOrBlank()) {
+            TrovePlansDialog(
+                quota = subscriptionQuota,
+                currency = dashboardState.profile.currency,
+                billingState = billingState,
+                limitReasonBanner = activeQuotaBanner,
+                onPurchasePlan = { tier ->
+                    val activity = hostActivity
+                    if (activity != null) {
+                        viewModel.purchasePlan(activity, tier)
+                        tasteViewModel.clearQuotaLimitBanner()
+                    }
+                },
+                onRestorePurchases = {
+                    viewModel.restorePlayPurchases()
+                },
+                onManageSubscriptions = {
+                    viewModel.openManagePlaySubscriptions(context)
+                },
+                onSimulateDebugPlan = if (BuildConfig.DEBUG) {
+                    { tier ->
+                        viewModel.simulatePlanTierInDebug(tier)
+                        tasteViewModel.clearQuotaLimitBanner()
+                    }
+                } else {
+                    null
+                },
+                onDismiss = {
+                    showPlansDialog = false
+                    viewModel.clearQuotaLimitBanner()
+                    viewModel.clearBillingStatusMessage()
+                    tasteViewModel.clearQuotaLimitBanner()
+                }
+            )
+        }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

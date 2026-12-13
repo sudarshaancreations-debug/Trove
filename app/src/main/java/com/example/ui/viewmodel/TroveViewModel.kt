@@ -1,9 +1,14 @@
 package com.example.ui.viewmodel
 
+import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.billing.PlayBillingManager
+import com.example.data.billing.PlayBillingUiState
 import com.example.data.domain.FinancialEngine
 import com.example.data.model.ActionablePlanResult
 import com.example.data.model.ActionablePlanType
@@ -13,20 +18,31 @@ import com.example.data.model.ContingencyPlanResult
 import com.example.data.model.CoreCategory
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseRecord
+import com.example.data.model.FoodSpotRank
+import com.example.data.model.GroundedResearchMode
+import com.example.data.model.GroundedResearchState
 import com.example.data.model.LifeCalendarEvent
 import com.example.data.model.LifestyleRecommendation
 import com.example.data.model.MerchantDiscountOffer
 import com.example.data.model.MoneySavingAlert
 import com.example.data.model.NaturalLanguageSearchResult
+import com.example.data.model.RecurringBill
 import com.example.data.model.SafeToSpendSummary
 import com.example.data.model.SavedContentItem
 import com.example.data.model.SavingsGoal
+import com.example.data.model.ScannedReceiptDraft
+import com.example.data.model.AiQuotaBucket
+import com.example.data.model.QuotaCheckResult
 import com.example.data.model.SmartAllocationRecommendation
+import com.example.data.model.SubscriptionQuota
+import com.example.data.model.TrovePlanTier
 import com.example.data.model.UserCardVariant
 import com.example.data.model.UserCollection
 import com.example.data.model.UserProfile
 import com.example.data.repository.AttachedBinaryFile
 import com.example.data.repository.GeminiAiService
+import com.example.data.repository.GroundedAiService
+import com.example.data.repository.SubscriptionRepository
 import com.example.data.repository.TroveRepository
 import com.example.ui.screens.auth.RegistrationProfileDraft
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -62,6 +78,7 @@ data class TroveDashboardState(
     val savingsGoals: List<SavingsGoal> = emptyList(),
     val cards: List<UserCardVariant> = emptyList(),
     val calendarEvents: List<LifeCalendarEvent> = emptyList(),
+    val recurringBills: List<RecurringBill> = emptyList(),
     val safeToSpend: SafeToSpendSummary = FinancialEngine.calculateSafeToSpend(UserProfile(), emptyList()),
     val moneySavingAlerts: List<MoneySavingAlert> = emptyList(),
     val activeCardOffers: List<Pair<UserCardVariant, MerchantDiscountOffer>> = emptyList(),
@@ -79,21 +96,46 @@ private data class SecondaryDataBundle(
     val budgets: List<CategoryBudget>,
     val goals: List<SavingsGoal>,
     val cards: List<UserCardVariant>,
-    val events: List<LifeCalendarEvent>
+    val events: List<LifeCalendarEvent>,
+    val recurringBills: List<RecurringBill>
 )
 
 class TroveViewModel(
     private val repository: TroveRepository,
+    private val subscriptionRepository: SubscriptionRepository,
     private val aiService: GeminiAiService,
+    appContext: Context,
     val currentUserId: String,
     initialDisplayName: String,
     initialEmail: String,
     registrationDraft: RegistrationProfileDraft? = null
 ) : ViewModel() {
 
+    private val billingManager = PlayBillingManager(
+        context = appContext,
+        scope = viewModelScope,
+        onVerifiedEntitlementChanged = { verifiedTier, showFeedback ->
+            syncVerifiedPlayTier(verifiedTier, showFeedback)
+        }
+    )
+
+    val billingState: StateFlow<PlayBillingUiState> = billingManager.state
+
     private val _streamError = MutableStateFlow<String?>(null)
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _quotaLimitBanner = MutableStateFlow<String?>(null)
+    val quotaLimitBanner: StateFlow<String?> = _quotaLimitBanner.asStateFlow()
+
+    val subscriptionQuota: StateFlow<SubscriptionQuota> = subscriptionRepository
+        .observeSubscriptionQuota(currentUserId)
+        .safeFirestoreStream(SubscriptionQuota(userId = currentUserId), "subscription quota")
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = SubscriptionQuota(userId = currentUserId)
+        )
 
     // AI feature states
     private val _analysisState = MutableStateFlow<AiTaskState<AiAnalysisDraft>>(AiTaskState.Idle)
@@ -117,10 +159,18 @@ class TroveViewModel(
     private val _planBuilderState = MutableStateFlow<AiTaskState<ActionablePlanResult>>(AiTaskState.Idle)
     val planBuilderState: StateFlow<AiTaskState<ActionablePlanResult>> = _planBuilderState.asStateFlow()
 
+    private val _receiptScanState = MutableStateFlow<AiTaskState<ScannedReceiptDraft>>(AiTaskState.Idle)
+    val receiptScanState: StateFlow<AiTaskState<ScannedReceiptDraft>> = _receiptScanState.asStateFlow()
+
+    private val groundedAiService = GroundedAiService()
+    private val _groundedResearchState = MutableStateFlow<GroundedResearchState>(GroundedResearchState.Idle)
+    val groundedResearchState: StateFlow<GroundedResearchState> = _groundedResearchState.asStateFlow()
+
     private val _retryingItemId = MutableStateFlow<String?>(null)
     val retryingItemId: StateFlow<String?> = _retryingItemId.asStateFlow()
 
     init {
+        billingManager.startConnection()
         viewModelScope.launch {
             repository.ensureUserInitialized(
                 uid = currentUserId,
@@ -130,12 +180,154 @@ class TroveViewModel(
             ).onFailure { err ->
                 _streamError.value = err.localizedMessage ?: "Failed to initialize workspace."
             }
+            subscriptionRepository.ensureQuotaInitialized(currentUserId)
         }
+    }
+
+    override fun onCleared() {
+        billingManager.endConnection()
+        super.onCleared()
+    }
+
+    fun clearQuotaLimitBanner() {
+        _quotaLimitBanner.value = null
+    }
+
+    fun refreshPlayBillingOnResume() {
+        billingManager.refreshOnResume()
+    }
+
+    fun purchasePlan(activity: Activity, tier: TrovePlanTier) {
+        billingManager.launchSubscriptionPurchase(
+            activity = activity,
+            tier = tier,
+            firebaseUid = currentUserId
+        )
+    }
+
+    fun restorePlayPurchases() {
+        billingManager.restorePurchases()
+    }
+
+    fun openManagePlaySubscriptions(context: Context) {
+        billingManager.openManageSubscriptions(context)
+    }
+
+    fun clearBillingStatusMessage() {
+        billingManager.clearStatusMessage()
+    }
+
+    fun runGroundedResearch(
+        query: String,
+        mode: GroundedResearchMode,
+        rankedSpots: List<FoodSpotRank> = emptyList(),
+        userLatitude: Double? = null,
+        userLongitude: Double? = null
+    ) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        val state = dashboardState.value
+        viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.QUERY)) return@launch
+            _groundedResearchState.value = GroundedResearchState.InProgress(
+                stepLabel = "Preparing ${mode.label}...",
+                streamedText = ""
+            )
+            groundedAiService.runGroundedResearch(
+                query = trimmed,
+                mode = mode,
+                currency = state.profile.currency,
+                safeToSpend = state.safeToSpend.safeToSpend,
+                savedItems = state.savedItems,
+                cards = state.cards,
+                rankedSpots = rankedSpots,
+                userLatitude = userLatitude,
+                userLongitude = userLongitude,
+                onProgress = { step, text ->
+                    _groundedResearchState.value = GroundedResearchState.InProgress(
+                        stepLabel = step,
+                        streamedText = text
+                    )
+                }
+            ).fold(
+                onSuccess = { res ->
+                    _groundedResearchState.value = GroundedResearchState.Success(res)
+                },
+                onFailure = { err ->
+                    _groundedResearchState.value = GroundedResearchState.Error(
+                        err.localizedMessage ?: "Live grounded research failed."
+                    )
+                }
+            )
+        }
+    }
+
+    fun clearGroundedResearch() {
+        _groundedResearchState.value = GroundedResearchState.Idle
+    }
+
+    /**
+     * Strictly gated to DEBUG builds when Play Console products are not yet published,
+     * allowing quota verification in local/emulator testing without bypassing Play Billing in release.
+     */
+    fun simulatePlanTierInDebug(tier: TrovePlanTier) {
+        if (!BuildConfig.DEBUG) return
+        viewModelScope.launch {
+            subscriptionRepository.updatePlanTier(tier).fold(
+                onSuccess = {
+                    _quotaLimitBanner.value = null
+                    _snackbarMessage.value = "Debug test mode: switched quota to ${tier.displayName}."
+                },
+                onFailure = { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Could not update plan."
+                }
+            )
+        }
+    }
+
+    private fun syncVerifiedPlayTier(verifiedTier: TrovePlanTier, showFeedback: Boolean) {
+        val currentStoredTier = subscriptionQuota.value.tier()
+        if (currentStoredTier == verifiedTier && !showFeedback) return
+        viewModelScope.launch {
+            subscriptionRepository.updatePlanTier(verifiedTier).fold(
+                onSuccess = {
+                    if (verifiedTier.isPaid) {
+                        _quotaLimitBanner.value = null
+                    }
+                    if (showFeedback) {
+                        _snackbarMessage.value = "${verifiedTier.displayName} is now active via Google Play."
+                    }
+                },
+                onFailure = { err ->
+                    Log.w(VM_TAG, "Failed to sync Play subscription tier to Firestore", err)
+                }
+            )
+        }
+    }
+
+    private suspend fun tryConsumeAiQuota(bucket: AiQuotaBucket): Boolean {
+        val result = subscriptionRepository.checkAndConsumeQuota(bucket)
+        return result.fold(
+            onSuccess = { verdict ->
+                when (verdict) {
+                    is QuotaCheckResult.Allowed -> true
+                    is QuotaCheckResult.Blocked -> {
+                        _quotaLimitBanner.value = verdict.reason
+                        false
+                    }
+                }
+            },
+            onFailure = {
+                // Allow call gracefully if quota check hit transient network issue
+                true
+            }
+        )
     }
 
     fun generateActionablePlan(planType: ActionablePlanType, userGoal: String) {
         val state = dashboardState.value
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.QUERY)) return@launch
             _planBuilderState.value = AiTaskState.Loading
             aiService.generateActionablePlan(
                 planType = planType,
@@ -191,13 +383,15 @@ class TroveViewModel(
         repository.observeBudgets(currentUserId).safeFirestoreStream(emptyList(), "budgets"),
         repository.observeSavingsGoals(currentUserId).safeFirestoreStream(emptyList(), "savings goals"),
         repository.observeCards(currentUserId).safeFirestoreStream(emptyList(), "cards"),
-        repository.observeCalendarEvents(currentUserId).safeFirestoreStream(emptyList(), "calendar")
-    ) { budgets, goals, cards, events ->
+        repository.observeCalendarEvents(currentUserId).safeFirestoreStream(emptyList(), "calendar"),
+        repository.observeRecurringBills(currentUserId).safeFirestoreStream(emptyList(), "recurring bills")
+    ) { budgets, goals, cards, events, bills ->
         SecondaryDataBundle(
             budgets = budgets,
             goals = goals.sortedBy { it.title.lowercase() },
             cards = cards.sortedBy { it.bankName.lowercase() },
-            events = events.sortedWith(compareBy<LifeCalendarEvent> { it.completed }.thenBy { it.dateIso }.thenBy { it.timeSlot })
+            events = events.sortedWith(compareBy<LifeCalendarEvent> { it.completed }.thenBy { it.dateIso }.thenBy { it.timeSlot }),
+            recurringBills = bills.sortedWith(compareByDescending<RecurringBill> { it.active }.thenBy { it.dueDayOfMonth })
         )
     }
 
@@ -206,11 +400,15 @@ class TroveViewModel(
         secondaryBundleFlow,
         _streamError
     ) { core, sec, streamErr ->
-        val safeSummary = FinancialEngine.calculateSafeToSpend(core.profile, core.expenses)
+        val currentMonthExpenses = FinancialEngine.filterExpensesForMonth(
+            expenses = core.expenses,
+            monthKey = FinancialEngine.currentMonthKey()
+        )
+        val safeSummary = FinancialEngine.calculateSafeToSpend(core.profile, currentMonthExpenses)
         val alerts = FinancialEngine.generateMoneySavingAlerts(
             profile = core.profile,
             summary = safeSummary,
-            expenses = core.expenses,
+            expenses = currentMonthExpenses,
             budgets = sec.budgets,
             savedItems = core.items
         )
@@ -228,6 +426,7 @@ class TroveViewModel(
             savingsGoals = sec.goals,
             cards = sec.cards,
             calendarEvents = sec.events,
+            recurringBills = sec.recurringBills,
             safeToSpend = safeSummary,
             moneySavingAlerts = alerts,
             activeCardOffers = activeOffers,
@@ -263,6 +462,26 @@ class TroveViewModel(
         _planBuilderState.value = AiTaskState.Idle
     }
 
+    fun clearReceiptScanState() {
+        _receiptScanState.value = AiTaskState.Idle
+    }
+
+    fun scanReceiptPhoto(bitmap: Bitmap) {
+        val currency = dashboardState.value.profile.currency
+        viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.IMPORT)) return@launch
+            _receiptScanState.value = AiTaskState.Loading
+            aiService.scanReceiptPhoto(bitmap = bitmap, currency = currency).fold(
+                onSuccess = { draft -> _receiptScanState.value = AiTaskState.Success(draft) },
+                onFailure = { err ->
+                    _receiptScanState.value = AiTaskState.Error(
+                        err.localizedMessage ?: "Could not scan receipt. Please enter manually."
+                    )
+                }
+            )
+        }
+    }
+
     // --- AI OPERATIONS ---
     fun analyzeContent(
         sourceType: String,
@@ -277,6 +496,7 @@ class TroveViewModel(
         }
         val state = dashboardState.value
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.IMPORT)) return@launch
             _analysisState.value = AiTaskState.Loading
             val result = aiService.analyzeImportedContent(
                 sourceType = sourceType,
@@ -306,6 +526,7 @@ class TroveViewModel(
             .distinct()
             .joinToString("\n")
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.IMPORT)) return@launch
             _retryingItemId.value = item.id
             val result = aiService.analyzeImportedContent(
                 sourceType = item.sourceType,
@@ -355,6 +576,7 @@ class TroveViewModel(
     fun runSmartAllocation() {
         val state = dashboardState.value
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.QUERY)) return@launch
             _allocationState.value = AiTaskState.Loading
             aiService.generateSmartAllocation(state.profile, state.expenses).fold(
                 onSuccess = { _allocationState.value = AiTaskState.Success(it) },
@@ -397,6 +619,7 @@ class TroveViewModel(
     ) {
         val state = dashboardState.value
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.QUERY)) return@launch
             _contingencyState.value = AiTaskState.Loading
             val planned = state.expenses.filter { it.planned }
             aiService.generateContingencyPlan(
@@ -422,6 +645,7 @@ class TroveViewModel(
         }
         val state = dashboardState.value
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.QUERY)) return@launch
             _searchState.value = AiTaskState.Loading
             aiService.runNaturalLanguageSearch(
                 query = query,
@@ -441,6 +665,7 @@ class TroveViewModel(
     fun refreshLifestyleRecommendations() {
         val state = dashboardState.value
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.QUERY)) return@launch
             _recommendationsState.value = AiTaskState.Loading
             aiService.generatePersonalizedRecommendations(
                 profile = state.profile,
@@ -461,6 +686,7 @@ class TroveViewModel(
             .firstOrNull { it.id == item.primaryCollectionId }
             ?.customAiInstructions.orEmpty()
         viewModelScope.launch {
+            if (!tryConsumeAiQuota(AiQuotaBucket.QUERY)) return@launch
             _categoryActionState.value = AiTaskState.Loading
             aiService.generateCategoryActionPlan(
                 item = item,
@@ -577,10 +803,74 @@ class TroveViewModel(
         }
     }
 
+    fun updateExpense(expense: ExpenseRecord) {
+        viewModelScope.launch {
+            repository.updateExpense(expense).fold(
+                onSuccess = { _snackbarMessage.value = "Updated expense: ${expense.title}" },
+                onFailure = { err -> _snackbarMessage.value = err.localizedMessage ?: "Could not update expense." }
+            )
+        }
+    }
+
     fun deleteExpense(expenseId: String) {
         viewModelScope.launch {
             repository.deleteExpense(expenseId).fold(
                 onSuccess = { _snackbarMessage.value = "Expense removed." },
+                onFailure = { err -> _snackbarMessage.value = err.localizedMessage ?: "Delete failed." }
+            )
+        }
+    }
+
+    // --- RECURRING BILLS & SUBSCRIPTIONS ---
+    fun addRecurringBill(bill: RecurringBill) {
+        viewModelScope.launch {
+            repository.addRecurringBill(bill).fold(
+                onSuccess = { _snackbarMessage.value = "Added recurring bill: ${bill.title}" },
+                onFailure = { err -> _snackbarMessage.value = err.localizedMessage ?: "Could not save recurring bill." }
+            )
+        }
+    }
+
+    fun toggleRecurringBillActive(bill: RecurringBill) {
+        viewModelScope.launch {
+            val next = !bill.active
+            repository.updateRecurringBill(billId = bill.id, active = next).fold(
+                onSuccess = {
+                    _snackbarMessage.value = if (next) "Resumed ${bill.title}." else "Paused ${bill.title}."
+                },
+                onFailure = { err -> _snackbarMessage.value = err.localizedMessage ?: "Update failed." }
+            )
+        }
+    }
+
+    fun logRecurringBillForMonth(bill: RecurringBill, monthKey: String) {
+        val effectiveMonth = if (monthKey == FinancialEngine.MONTH_KEY_ALL) FinancialEngine.currentMonthKey() else monthKey
+        viewModelScope.launch {
+            val expense = ExpenseRecord(
+                title = bill.title,
+                category = bill.category,
+                originalAmount = bill.amount,
+                discountAmount = 0.0,
+                finalAmount = bill.amount,
+                planned = false,
+                merchantName = bill.merchantName,
+                note = "Logged from recurring bill (due day ${bill.dueDayOfMonth})",
+                expenseDateMillis = System.currentTimeMillis()
+            )
+            repository.addExpense(expense).fold(
+                onSuccess = {
+                    repository.updateRecurringBill(billId = bill.id, lastLoggedMonthKey = effectiveMonth)
+                    _snackbarMessage.value = "Logged ${bill.title} for ${FinancialEngine.formatMonthLabel(effectiveMonth)}."
+                },
+                onFailure = { err -> _snackbarMessage.value = err.localizedMessage ?: "Could not log bill." }
+            )
+        }
+    }
+
+    fun deleteRecurringBill(billId: String) {
+        viewModelScope.launch {
+            repository.deleteRecurringBill(billId).fold(
+                onSuccess = { _snackbarMessage.value = "Recurring bill deleted." },
                 onFailure = { err -> _snackbarMessage.value = err.localizedMessage ?: "Delete failed." }
             )
         }

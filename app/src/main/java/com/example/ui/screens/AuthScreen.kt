@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +69,8 @@ import com.example.ui.theme.LocalTroveColors
 @Composable
 fun AuthScreen(
     onPendingRegistrationDraftChange: (RegistrationProfileDraft?) -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueLocalPreview: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val tc = LocalTroveColors.current
@@ -256,6 +258,22 @@ fun AuthScreen(
                             }
                         )
                     }
+                }
+            }
+
+            if (onContinueLocalPreview != null) {
+                Spacer(Modifier.height(10.dp))
+                TextButton(
+                    onClick = onContinueLocalPreview,
+                    enabled = !isLoading,
+                    modifier = Modifier.testTag("auth_skip_local_preview")
+                ) {
+                    Text(
+                        text = "Skip to Home (Local Test Preview)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tc.accentPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
 

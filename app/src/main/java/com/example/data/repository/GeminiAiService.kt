@@ -6,14 +6,18 @@ import com.example.data.domain.FinancialEngine
 import com.example.data.model.ActionablePlanResult
 import com.example.data.model.ActionablePlanType
 import com.example.data.model.AiAnalysisDraft
+import com.example.data.model.AiPalateSuggestion
 import com.example.data.model.ContingencyPlanResult
 import com.example.data.model.CoreCategory
+import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseRecord
 import com.example.data.model.ExtractedEntity
+import com.example.data.model.FoodSpotRank
 import com.example.data.model.LifestyleRecommendation
 import com.example.data.model.NaturalLanguageSearchResult
 import com.example.data.model.SafeToSpendSummary
 import com.example.data.model.SavedContentItem
+import com.example.data.model.ScannedReceiptDraft
 import com.example.data.model.SmartAllocationRecommendation
 import com.example.data.model.UserCardVariant
 import com.example.data.model.UserCollection
@@ -178,7 +182,7 @@ class GeminiAiService {
             ),
             "accessLimitationNote" to Schema.string(description = "Empty unless LIMITED_ACCESS; explain transparently what could not be accessed and invite screenshot/caption upload"),
             "recommendedCategory" to Schema.enumeration(
-                values = listOf("TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "CUSTOM"),
+                values = listOf("TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "WELLNESS", "CUSTOM"),
                 description = "Primary lifestyle collection category"
             ),
             "secondaryCategories" to Schema.array(
@@ -239,6 +243,7 @@ class GeminiAiService {
             "shopping" to Schema.double(),
             "entertainment" to Schema.double(),
             "streetFood" to Schema.double(),
+            "wellness" to Schema.double(),
             "contingency" to Schema.double(),
             "other" to Schema.double(),
             "rationale" to Schema.string(description = "Concise explanation respecting user's financial goals"),
@@ -358,6 +363,50 @@ class GeminiAiService {
         schema = actionablePlanSchema,
         temperature = 0.3f,
         maxTokens = 4096
+    )
+
+    // 8. Taste Club AI Palate Match Model
+    private val palateSuggestionSchema = Schema.obj(
+        properties = mapOf(
+            "suggestions" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "dishIdea" to Schema.string(description = "Specific dish or food style to hunt for next"),
+                        "cuisine" to Schema.string(description = "Cuisine category"),
+                        "whyItFitsYourPalate" to Schema.string(description = "Personal explanation referencing the user's ranked spots and favorite dishes"),
+                        "estimatedCostForTwo" to Schema.double(description = "Realistic estimated cost for two in user currency"),
+                        "cityTip" to Schema.string(description = "Practical neighborhood or ordering tip without fabricating verified live hours")
+                    )
+                )
+            )
+        )
+    )
+
+    private val palateModels = jsonModelPair(
+        schema = palateSuggestionSchema,
+        temperature = 0.35f,
+        maxTokens = 4096
+    )
+
+    // 9. Receipt & Bill Photo Scanner Model
+    private val receiptScanSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Short expense title e.g. 'Third Wave Coffee' or 'Zara Linen Shirt'"),
+            "merchantName" to Schema.string(description = "Store, restaurant, or platform name printed on the receipt/bill, or empty"),
+            "originalAmount" to Schema.double(description = "Total bill amount before discount in numeric form (or final total if no discount)"),
+            "discountAmount" to Schema.double(description = "Instant discount or coupon savings printed on the bill, 0 if none"),
+            "category" to Schema.enumeration(
+                values = listOf("ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "WELLNESS", "OTHER"),
+                description = "Best matching expense category"
+            ),
+            "note" to Schema.string(description = "Brief 1-line itemized summary of key items on the receipt")
+        )
+    )
+
+    private val receiptScanModels = jsonModelPair(
+        schema = receiptScanSchema,
+        temperature = 0.1f,
+        maxTokens = 1024
     )
 
     suspend fun analyzeImportedContent(
@@ -493,6 +542,7 @@ class GeminiAiService {
                 "SHOPPING" to json.optDouble("shopping", 0.0).coerceAtLeast(0.0),
                 "ENTERTAINMENT" to json.optDouble("entertainment", 0.0).coerceAtLeast(0.0),
                 "STREET_FOOD" to json.optDouble("streetFood", 0.0).coerceAtLeast(0.0),
+                "WELLNESS" to json.optDouble("wellness", 0.0).coerceAtLeast(0.0),
                 "OTHER" to json.optDouble("other", 0.0).coerceAtLeast(0.0)
             )
             Result.success(
@@ -681,6 +731,8 @@ class GeminiAiService {
                     "Provide a budget-smart movie plan: estimate ticket + snack spend vs Safe-to-Spend, mention likely OTT/cinema options while clearly stating live showtimes must be verified on BookMyShow/cinemas."
                 CoreCategory.STREET_FOOD ->
                     "Create an affordable street food trail around the location with must-try dishes, estimated per-item budget, and nearby walk-friendly spots."
+                CoreCategory.WELLNESS ->
+                    "Create a practical, budget-smart wellness routine or studio checklist with estimated monthly costs and sustainable low-cost alternatives."
                 CoreCategory.CUSTOM ->
                     customInstruction.ifBlank { "Provide structured, actionable next steps and a budget-friendly plan for this saved item." }
             }
@@ -763,6 +815,108 @@ class GeminiAiService {
             throw e
         } catch (e: Exception) {
             Log.e(AI_TAG, "Actionable plan failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun generatePalateSuggestions(
+        rankedSpots: List<FoodSpotRank>,
+        safeToSpend: Double,
+        currency: String
+    ): Result<List<AiPalateSuggestion>> {
+        return try {
+            val profileContext = rankedSpots.take(20).joinToString("\n") { spot ->
+                "- ${spot.restaurantName} (${spot.city}, ${spot.cuisine}) | Score=${spot.rankScore}/10 (${spot.sentimentTier}) | Dishes=${spot.signatureDishes.joinToString(", ")} | CostFor2=${spot.estimatedCostForTwo} | Note=${spot.unfilteredNote}"
+            }
+            val primaryCity = rankedSpots.firstOrNull()?.city?.ifBlank { "Bengaluru" } ?: "Bengaluru"
+            val prompt = buildString {
+                appendLine("You are Trove Taste Club's unfiltered food palate matcher.")
+                appendLine("Recommend 3 specific dish & dining experiences tailored to this user's real rankings and budget.")
+                appendLine("User currency: $currency | Remaining Safe-to-Spend: ${FinancialEngine.formatCurrency(safeToSpend, currency)}")
+                appendLine("Primary city: $primaryCity")
+                appendLine("User's ranked food spots:\n${profileContext.ifBlank { "(No spots ranked yet — suggest 3 iconic, budget-smart local dish hunts in $primaryCity such as benne dosa, hyderabadi dum biryani, or filter coffee + podi idli)" }}")
+                appendLine()
+                appendLine("RULES:")
+                appendLine("1. Focus on specific standout dishes rather than generic star ratings.")
+                appendLine("2. Keep estimatedCostForTwo realistic and comfortable within Safe-to-Spend.")
+                appendLine("3. Never promote sponsored chains or fabricate guaranteed live menus/prices.")
+            }
+
+            val jsonText = streamWithFallback(palateModels, prompt)
+            if (jsonText.isBlank()) throw IllegalStateException("AI returned empty palate matches.")
+            val json = JSONObject(jsonText)
+            val arr = json.optJSONArray("suggestions")
+            val list = mutableListOf<AiPalateSuggestion>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val dish = obj.optString("dishIdea").trim()
+                    if (dish.isNotBlank()) {
+                        list.add(
+                            AiPalateSuggestion(
+                                dishIdea = dish,
+                                cuisine = obj.optString("cuisine", "Local"),
+                                whyItFitsYourPalate = obj.optString("whyItFitsYourPalate"),
+                                estimatedCostForTwo = obj.optDouble("estimatedCostForTwo", 0.0).coerceAtLeast(0.0),
+                                cityTip = obj.optString("cityTip")
+                            )
+                        )
+                    }
+                }
+            }
+            Result.success(list)
+        } catch (e: TimeoutCancellationException) {
+            Log.e(AI_TAG, "Palate suggestions timed out after failover", e)
+            Result.failure(Exception("Palate matching timed out. Please tap Retry."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_TAG, "Palate suggestions failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun scanReceiptPhoto(
+        bitmap: Bitmap,
+        currency: String
+    ): Result<ScannedReceiptDraft> {
+        return try {
+            val prompt = buildString {
+                appendLine("You are Trove's Receipt & Bill Scanner.")
+                appendLine("Extract the merchant, concise title, grand total amount, any printed discount, best expense category, and a short 1-line itemized note from this receipt or bill photo.")
+                appendLine("User currency: $currency.")
+                appendLine("RULES:")
+                appendLine("1. Read the actual printed grand total carefully; never invent amounts.")
+                appendLine("2. If a discount is printed, set originalAmount to subtotal before discount and discountAmount to the discount (ensuring discountAmount <= originalAmount). If no discount, set discountAmount = 0 and originalAmount = grand total.")
+                appendLine("3. Choose WELLNESS for pharmacy, gym, spa, skincare, clinic, or yoga bills; FOOD for restaurants/groceries; SHOPPING for apparel/electronics; ESSENTIAL for rent/utilities/fuel.")
+            }
+            val payload = content {
+                image(bitmap)
+                text(prompt)
+            }
+            val jsonText = streamContentWithFallback(receiptScanModels, payload)
+            if (jsonText.isBlank()) throw IllegalStateException("AI could not read this receipt.")
+            val json = JSONObject(jsonText)
+            val orig = json.optDouble("originalAmount", 0.0).coerceIn(0.0, 100000000.0)
+            val disc = json.optDouble("discountAmount", 0.0).coerceIn(0.0, orig)
+            val cat = ExpenseCategory.fromKey(json.optString("category", "OTHER")).key
+            Result.success(
+                ScannedReceiptDraft(
+                    title = json.optString("title").trim().ifBlank { "Scanned Receipt" }.take(120),
+                    merchantName = json.optString("merchantName").trim().take(120),
+                    originalAmount = orig,
+                    discountAmount = disc,
+                    category = cat,
+                    note = json.optString("note").trim().take(300)
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(AI_TAG, "Receipt scan timed out after failover", e)
+            Result.failure(Exception("Receipt scan timed out. Please try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_TAG, "Receipt scan failed", e)
             Result.failure(e)
         }
     }

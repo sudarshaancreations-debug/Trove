@@ -45,7 +45,7 @@
         "name": { "type": "string" },
         "categoryKey": {
           "type": "string",
-          "enum": ["TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "CUSTOM"]
+          "enum": ["TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "WELLNESS", "CUSTOM"]
         },
         "description": { "type": "string" },
         "customAiInstructions": { "type": "string" },
@@ -86,7 +86,7 @@
         "primaryCollectionId": { "type": "string" },
         "primaryCategory": {
           "type": "string",
-          "enum": ["TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "CUSTOM"]
+          "enum": ["TRAVEL", "FOOD_RECIPES", "FASHION_SHOPPING", "MOVIES", "STREET_FOOD", "WELLNESS", "CUSTOM"]
         },
         "secondaryCategories": { "type": "array" },
         "tags": { "type": "array" },
@@ -147,7 +147,7 @@
         "title": { "type": "string" },
         "category": {
           "type": "string",
-          "enum": ["ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "SAVINGS", "CONTINGENCY", "OTHER"]
+          "enum": ["ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "WELLNESS", "SAVINGS", "CONTINGENCY", "OTHER"]
         },
         "originalAmount": { "type": "number" },
         "discountAmount": { "type": "number" },
@@ -186,7 +186,7 @@
         "userId": { "type": "string" },
         "category": {
           "type": "string",
-          "enum": ["ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "SAVINGS", "CONTINGENCY", "OTHER"]
+          "enum": ["ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "WELLNESS", "SAVINGS", "CONTINGENCY", "OTHER"]
         },
         "allocatedAmount": { "type": "number" },
         "aiRecommendedAmount": { "type": "number" },
@@ -278,6 +278,199 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FoodSpotRank": {
+      "title": "FoodSpotRank",
+      "description": "Personal restaurant and dish-level log ranked via head-to-head comparisons instead of generic star ratings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "restaurantName": { "type": "string" },
+        "city": { "type": "string" },
+        "neighborhood": { "type": "string" },
+        "cuisine": { "type": "string" },
+        "visitStatus": { "type": "string", "enum": ["BEEN", "WANT_TO_TRY"] },
+        "sentimentTier": { "type": "string", "enum": ["LOVED", "FINE", "SKIP"] },
+        "rankScore": { "type": "number" },
+        "comparisonsCount": { "type": "integer" },
+        "signatureDishes": { "type": "array" },
+        "unfilteredNote": { "type": "string" },
+        "estimatedCostForTwo": { "type": "number" },
+        "sharedToFeed": { "type": "boolean" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "photoBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "restaurantName",
+        "city",
+        "neighborhood",
+        "cuisine",
+        "visitStatus",
+        "sentimentTier",
+        "rankScore",
+        "comparisonsCount",
+        "signatureDishes",
+        "unfilteredNote",
+        "estimatedCostForTwo",
+        "sharedToFeed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CuratedFoodList": {
+      "title": "CuratedFoodList",
+      "description": "User-curated city or dish list of favorite spots ready to share as cards.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "city": { "type": "string" },
+        "description": { "type": "string" },
+        "spotIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "city",
+        "description",
+        "spotIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FollowedFoodie": {
+      "title": "FollowedFoodie",
+      "description": "Record of another Trove user followed in the unfiltered Taste Feed.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "targetName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "targetUid",
+        "targetName",
+        "createdAt"
+      ]
+    },
+    "CommunityTastePost": {
+      "title": "CommunityTastePost",
+      "description": "Unfiltered, zero-promotion community food take shared to the Social Food Feed.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "restaurantName": { "type": "string" },
+        "city": { "type": "string" },
+        "cuisine": { "type": "string" },
+        "topDish": { "type": "string" },
+        "sentimentTier": { "type": "string", "enum": ["LOVED", "FINE", "SKIP"] },
+        "rankScore": { "type": "number" },
+        "unfilteredNote": { "type": "string" },
+        "estimatedCostForTwo": { "type": "number" },
+        "clinkedByUids": { "type": "array" },
+        "clinkCount": { "type": "integer" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "photoBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "authorName",
+        "restaurantName",
+        "city",
+        "cuisine",
+        "topDish",
+        "sentimentTier",
+        "rankScore",
+        "unfilteredNote",
+        "estimatedCostForTwo",
+        "clinkedByUids",
+        "clinkCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionQuota": {
+      "title": "SubscriptionQuota",
+      "description": "Per-user plan tier (Free or Trove Plus) and real-time monthly/daily AI usage quota counters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "planTier": { "type": "string", "enum": ["FREE", "PLUS_MONTHLY", "PLUS_YEARLY"] },
+        "billingPeriodKey": { "type": "string" },
+        "dailyDateKey": { "type": "string" },
+        "aiImportsUsedThisMonth": { "type": "integer" },
+        "aiQueriesUsedThisMonth": { "type": "integer" },
+        "aiCallsUsedToday": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "planTier",
+        "billingPeriodKey",
+        "dailyDateKey",
+        "aiImportsUsedThisMonth",
+        "aiQueriesUsedThisMonth",
+        "aiCallsUsedToday",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TasteComment": {
+      "title": "TasteComment",
+      "description": "Lightweight community reply on an unfiltered Taste Feed post.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "text", "createdAt"]
+    },
+    "RecurringBill": {
+      "title": "RecurringBill",
+      "description": "Recurring monthly subscription or utility bill with due-day reminder and 1-tap monthly logging.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["ESSENTIAL", "TRAVEL", "FOOD", "SHOPPING", "ENTERTAINMENT", "STREET_FOOD", "WELLNESS", "SAVINGS", "CONTINGENCY", "OTHER"]
+        },
+        "amount": { "type": "number" },
+        "dueDayOfMonth": { "type": "integer" },
+        "merchantName": { "type": "string" },
+        "active": { "type": "boolean" },
+        "lastLoggedMonthKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "amount",
+        "dueDayOfMonth",
+        "merchantName",
+        "active",
+        "lastLoggedMonthKey",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -312,6 +505,34 @@
     "/users/{userId}/calendar_events/{eventId}": {
       "schema": { "$ref": "#/entities/LifeCalendarEvent" },
       "description": "Personal life calendar entries linked to lifestyle plans."
+    },
+    "/users/{userId}/food_spots/{spotId}": {
+      "schema": { "$ref": "#/entities/FoodSpotRank" },
+      "description": "Personal dish-level food logs and head-to-head rankings."
+    },
+    "/users/{userId}/food_lists/{listId}": {
+      "schema": { "$ref": "#/entities/CuratedFoodList" },
+      "description": "Curated restaurant and dish lists for sharing."
+    },
+    "/users/{userId}/followed_foodies/{targetUid}": {
+      "schema": { "$ref": "#/entities/FollowedFoodie" },
+      "description": "Foodies followed by the user for filtered Social Food Feed."
+    },
+    "/users/{userId}/subscription/{subId}": {
+      "schema": { "$ref": "#/entities/SubscriptionQuota" },
+      "description": "Owner-only subscription plan tier and monthly/daily AI usage counters."
+    },
+    "/users/{userId}/recurring_bills/{billId}": {
+      "schema": { "$ref": "#/entities/RecurringBill" },
+      "description": "Owner-only recurring monthly subscriptions and utility bills."
+    },
+    "/taste_feed/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityTastePost" },
+      "description": "Authenticated community food feed with unfiltered dish takes, photos, map pins, and Clink cheers."
+    },
+    "/taste_feed/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TasteComment" },
+      "description": "Comments on community Taste Feed posts."
     }
   }
 }

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.TroveNotificationHelper
+import com.example.data.model.SubscriptionQuota
 import com.example.ui.components.PorcelainCard
 import com.example.ui.components.shareTextExport
 import com.example.ui.theme.AppThemeMode
@@ -100,7 +101,9 @@ fun ProfileScreen(
     onDeleteCardVariant: (String) -> Unit,
     onBuildExportJson: () -> String,
     onSignOut: () -> Unit,
-    onDeleteAccountData: () -> Unit
+    onDeleteAccountData: () -> Unit,
+    subscriptionQuota: SubscriptionQuota = SubscriptionQuota(),
+    onOpenPlans: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val tc = LocalTroveColors.current
@@ -192,6 +195,15 @@ fun ProfileScreen(
                     color = tc.inkMuted
                 )
             }
+        }
+
+        // Plan Tier & Monthly AI Usage Quotas
+        item {
+            PlanUsageSummaryCard(
+                quota = subscriptionQuota,
+                currency = state.profile.currency,
+                onOpenPlans = onOpenPlans
+            )
         }
 
         // Main Profile Settings Card

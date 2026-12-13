@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -71,10 +72,13 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.domain.FinancialEngine
 import com.example.data.model.CoreCategory
+import com.example.data.model.GroundedResearchMode
+import com.example.data.model.GroundedResearchState
 import com.example.data.model.LifestyleRecommendation
 import com.example.data.model.NaturalLanguageSearchResult
 import com.example.data.model.SavedContentItem
 import com.example.ui.components.ElectricLemonButton
+import com.example.ui.components.GroundedResearchCard
 import com.example.ui.components.PorcelainCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TroveTab
@@ -105,13 +109,18 @@ fun HomeScreen(
     state: TroveDashboardState,
     searchState: AiTaskState<NaturalLanguageSearchResult>,
     recommendationsState: AiTaskState<List<LifestyleRecommendation>>,
+    groundedResearchState: GroundedResearchState = GroundedResearchState.Idle,
     onSearchSubmit: (String) -> Unit,
     onClearSearch: () -> Unit,
+    onRunGroundedResearch: (String, GroundedResearchMode, Double?, Double?) -> Unit = { _, _, _, _ -> },
+    onClearGroundedResearch: () -> Unit = {},
     onRefreshRecommendations: () -> Unit,
     onNavigateTab: (TroveTab) -> Unit,
     onOpenCollection: (String) -> Unit,
     onOpenItem: (SavedContentItem) -> Unit,
-    onOpenCalendar: () -> Unit
+    onOpenCalendar: () -> Unit,
+    rankedSpotsCount: Int = 0,
+    onOpenTasteClub: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -160,19 +169,35 @@ fun HomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                IconButton(
-                    onClick = onOpenCalendar,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(PorcelainSurface)
-                        .testTag("home_calendar_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.CalendarMonth,
-                        contentDescription = "Open Personal Life Calendar",
-                        tint = RoyalAmethyst
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton(
+                        onClick = onOpenTasteClub,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ElectricLemonSoft)
+                            .testTag("home_taste_club_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Restaurant,
+                            contentDescription = "Open Taste Club food rankings",
+                            tint = DeepPlum
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenCalendar,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(PorcelainSurface)
+                            .testTag("home_calendar_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CalendarMonth,
+                            contentDescription = "Open Personal Life Calendar",
+                            tint = RoyalAmethyst
+                        )
+                    }
                 }
             }
         }
@@ -403,6 +428,16 @@ fun HomeScreen(
             }
         }
 
+        // 2c. Live Web & Google Maps Grounded Deep Research
+        item {
+            GroundedResearchCard(
+                researchState = groundedResearchState,
+                defaultMode = GroundedResearchMode.DEEP_RESEARCH,
+                onRunResearch = onRunGroundedResearch,
+                onClear = onClearGroundedResearch
+            )
+        }
+
         // 3. Botanical Editorial Hero Card ("Your Creative Space" + Electric Lemon CTA)
         item {
             Box(
@@ -515,6 +550,70 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = RoyalAmethyst,
                         fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // 4b. Taste Club (Clink-style Rank, Don't Rate Food Discovery)
+        item {
+            PorcelainCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_taste_club_card"),
+                containerColor = HeatherSoft,
+                onClick = onOpenTasteClub
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ElectricLemon)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Restaurant,
+                                contentDescription = null,
+                                tint = LocalTroveColors.current.lemonInk,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Taste Club · Rank, Don't Rate",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = DeepPlum,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (rankedSpotsCount > 0) {
+                                    "$rankedSpotsCount spots ranked · Head-to-head battles, curated lists & unfiltered feed"
+                                } else {
+                                    "Compare dishes head-to-head, build city food lists & share story cards"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedPlum,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "Open Taste Club",
+                        tint = RoyalAmethyst,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -995,5 +1094,6 @@ fun categoryIcon(categoryKey: String): ImageVector = when (CoreCategory.fromKey(
     CoreCategory.FASHION_SHOPPING -> Icons.Filled.Checkroom
     CoreCategory.MOVIES -> Icons.Filled.Movie
     CoreCategory.STREET_FOOD -> Icons.Filled.LocalDining
+    CoreCategory.WELLNESS -> Icons.Filled.Spa
     CoreCategory.CUSTOM -> Icons.Filled.FolderSpecial
 }

@@ -1,6 +1,8 @@
 package com.example.data.domain
 
 import com.example.data.model.CategoryBudget
+import com.example.data.model.CollectionAllocationSlice
+import com.example.data.model.CoreCategory
 import com.example.data.model.DiscountEvaluation
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseRecord
@@ -10,6 +12,7 @@ import com.example.data.model.MoneySavingAlert
 import com.example.data.model.SafeToSpendSummary
 import com.example.data.model.SavedContentItem
 import com.example.data.model.UserCardVariant
+import com.example.data.model.UserCollection
 import com.example.data.model.UserProfile
 import java.security.MessageDigest
 import java.text.NumberFormat
@@ -443,6 +446,121 @@ object FinancialEngine {
         )
     }
 
+    /**
+     * Rolls up allocated budgets, actual/planned expenses, and saved wishlist estimates
+     * across every saved lifestyle collection without double-counting shared categories.
+     */
+    fun buildCollectionAllocationBreakdown(
+        collections: List<UserCollection>,
+        savedItems: List<SavedContentItem>,
+        expenses: List<ExpenseRecord>,
+        budgets: List<CategoryBudget>
+    ): List<CollectionAllocationSlice> {
+        val activeItems = savedItems.filter { !it.archived }
+        val itemToCollectionId = activeItems.associate { it.id to it.primaryCollectionId }
+
+        val effectiveCollections = if (collections.isNotEmpty()) {
+            collections
+        } else {
+            listOf(
+                CoreCategory.TRAVEL,
+                CoreCategory.FOOD_RECIPES,
+                CoreCategory.FASHION_SHOPPING,
+                CoreCategory.MOVIES,
+                CoreCategory.STREET_FOOD,
+                CoreCategory.WELLNESS
+            ).map { cat ->
+                UserCollection(
+                    id = "core_${cat.key.lowercase()}",
+                    name = cat.displayName,
+                    categoryKey = cat.key,
+                    coreCollection = true
+                )
+            }
+        }
+
+        val budgetByExpenseCategory = budgets.associate { it.category to it.allocatedAmount }
+
+        // Group collections by their mapped expenseCategory so budgets & unlinked expenses are never double-counted
+        val collectionsByExpenseCategory = effectiveCollections.groupBy {
+            CoreCategory.fromKey(it.categoryKey).expenseCategory
+        }
+
+        // First assign expenses that explicitly link to a saved item -> that item's collection
+        val linkedActualByCol = mutableMapOf<String, Double>()
+        val linkedPlannedByCol = mutableMapOf<String, Double>()
+        val unlinkedExpenses = mutableListOf<ExpenseRecord>()
+
+        expenses.forEach { exp ->
+            val targetColId = exp.linkedItemId.takeIf { it.isNotBlank() }?.let { itemToCollectionId[it] }
+            if (targetColId != null && effectiveCollections.any { it.id == targetColId }) {
+                if (exp.planned) {
+                    linkedPlannedByCol[targetColId] = (linkedPlannedByCol[targetColId] ?: 0.0) + exp.finalAmount
+                } else {
+                    linkedActualByCol[targetColId] = (linkedActualByCol[targetColId] ?: 0.0) + exp.finalAmount
+                }
+            } else {
+                unlinkedExpenses.add(exp)
+            }
+        }
+
+        // Distribute unlinked expenses to the primary (core or first) collection for that expense category
+        val unlinkedActualByCol = mutableMapOf<String, Double>()
+        val unlinkedPlannedByCol = mutableMapOf<String, Double>()
+        unlinkedExpenses.forEach { exp ->
+            val group = collectionsByExpenseCategory[exp.category].orEmpty()
+            val recipient = group.firstOrNull { it.coreCollection } ?: group.firstOrNull()
+            if (recipient != null) {
+                if (exp.planned) {
+                    unlinkedPlannedByCol[recipient.id] = (unlinkedPlannedByCol[recipient.id] ?: 0.0) + exp.finalAmount
+                } else {
+                    unlinkedActualByCol[recipient.id] = (unlinkedActualByCol[recipient.id] ?: 0.0) + exp.finalAmount
+                }
+            }
+        }
+
+        val slices = effectiveCollections.map { col ->
+            val expCat = CoreCategory.fromKey(col.categoryKey).expenseCategory
+            val colItems = activeItems.filter { item ->
+                item.primaryCollectionId == col.id ||
+                    (item.primaryCollectionId.isBlank() && item.primaryCategory.equals(col.categoryKey, ignoreCase = true))
+            }
+            val wishlistEstimate = colItems.sumOf { it.estimatedCost.coerceAtLeast(0.0) }
+
+            val siblings = collectionsByExpenseCategory[expCat].orEmpty()
+            val categoryCap = budgetByExpenseCategory[expCat] ?: 0.0
+            val allocated = when {
+                categoryCap <= 0.0 -> 0.0
+                siblings.size <= 1 -> categoryCap
+                else -> {
+                    val primaryRecipient = siblings.firstOrNull { it.coreCollection } ?: siblings.first()
+                    if (primaryRecipient.id == col.id) categoryCap else 0.0
+                }
+            }
+
+            val actual = (linkedActualByCol[col.id] ?: 0.0) + (unlinkedActualByCol[col.id] ?: 0.0)
+            val planned = (linkedPlannedByCol[col.id] ?: 0.0) + (unlinkedPlannedByCol[col.id] ?: 0.0)
+
+            CollectionAllocationSlice(
+                collectionId = col.id,
+                collectionName = col.name.ifBlank { CoreCategory.fromKey(col.categoryKey).displayName },
+                categoryKey = col.categoryKey,
+                expenseCategoryKey = expCat,
+                savedItemsCount = colItems.size,
+                savedWishlistEstimate = wishlistEstimate,
+                allocatedBudget = allocated,
+                actualSpent = actual,
+                plannedSpent = planned
+            )
+        }
+
+        return slices.sortedWith(
+            compareByDescending<CollectionAllocationSlice> {
+                max(it.allocatedBudget, max(it.totalTrackedSpend, it.savedWishlistEstimate))
+            }.thenByDescending { it.savedItemsCount }
+        )
+    }
+
     fun generateMoneySavingAlerts(
         profile: UserProfile,
         summary: SafeToSpendSummary,
@@ -590,4 +708,38 @@ object FinancialEngine {
     }
 
     fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    const val MONTH_KEY_ALL = "ALL"
+
+    fun monthKeyFromMillis(millis: Long): String {
+        val safeMillis = if (millis > 0L) millis else System.currentTimeMillis()
+        return SimpleDateFormat("yyyy-MM", Locale.US).format(Date(safeMillis))
+    }
+
+    fun currentMonthKey(): String = monthKeyFromMillis(System.currentTimeMillis())
+
+    fun formatMonthLabel(monthKey: String): String {
+        if (monthKey == MONTH_KEY_ALL) return "All Time"
+        return try {
+            val parsed = SimpleDateFormat("yyyy-MM", Locale.US).parse(monthKey) ?: return monthKey
+            SimpleDateFormat("MMM yyyy", Locale.US).format(parsed)
+        } catch (_: Exception) {
+            monthKey
+        }
+    }
+
+    fun availableMonthKeys(expenses: List<ExpenseRecord>): List<String> {
+        val current = currentMonthKey()
+        val distinct = expenses
+            .map { monthKeyFromMillis(it.expenseDateMillis) }
+            .plus(current)
+            .distinct()
+            .sortedDescending()
+        return distinct + MONTH_KEY_ALL
+    }
+
+    fun filterExpensesForMonth(expenses: List<ExpenseRecord>, monthKey: String): List<ExpenseRecord> {
+        if (monthKey == MONTH_KEY_ALL) return expenses
+        return expenses.filter { monthKeyFromMillis(it.expenseDateMillis) == monthKey }
+    }
 }

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
@@ -123,7 +124,8 @@ fun CollectionsScreen(
     onRunCategoryAction: (SavedContentItem) -> Unit,
     onResetCategoryAction: () -> Unit,
     onAddPlannedExpense: (ExpenseRecord) -> Unit,
-    onAddCalendarEvent: (LifeCalendarEvent) -> Unit
+    onAddCalendarEvent: (LifeCalendarEvent) -> Unit,
+    onPinToTasteClub: (SavedContentItem) -> Unit
 ) {
     var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Smart Folders (Core), 1 = My Folders (Custom)
     var searchQuery by remember { mutableStateOf("") }
@@ -169,7 +171,8 @@ fun CollectionsScreen(
                 activeItemId = null
             },
             onAddPlannedExpense = onAddPlannedExpense,
-            onAddCalendarEvent = onAddCalendarEvent
+            onAddCalendarEvent = onAddCalendarEvent,
+            onPinToTasteClub = { onPinToTasteClub(activeItem) }
         )
         return
     }
@@ -603,7 +606,8 @@ private fun SavedItemDetailView(
     onMoveItem: (UserCollection) -> Unit,
     onDeleteItem: () -> Unit,
     onAddPlannedExpense: (ExpenseRecord) -> Unit,
-    onAddCalendarEvent: (LifeCalendarEvent) -> Unit
+    onAddCalendarEvent: (LifeCalendarEvent) -> Unit,
+    onPinToTasteClub: () -> Unit
 ) {
     val context = LocalContext.current
     val currency = state.profile.currency
@@ -951,6 +955,28 @@ private fun SavedItemDetailView(
                     Text("Schedule", color = RoyalAmethyst, maxLines = 1)
                 }
             }
+
+            val eligibleForTasteClub = item.primaryCategory in listOf(
+                CoreCategory.FOOD_RECIPES.key,
+                CoreCategory.STREET_FOOD.key,
+                CoreCategory.TRAVEL.key
+            ) || item.locationName.isNotBlank()
+            if (eligibleForTasteClub) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onPinToTasteClub,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, RoyalAmethyst),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = PorcelainSurface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pin_to_taste_club_button")
+                ) {
+                    Icon(Icons.Filled.Restaurant, contentDescription = "Pin to Taste Club", modifier = Modifier.size(16.dp), tint = RoyalAmethyst)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Pin to Taste Club Food Map (Want to Try)", color = DeepPlum, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
 
         // Travel Cost Breakdown (PRD 4.1)
@@ -1087,6 +1113,7 @@ private fun SavedItemDetailView(
                 CoreCategory.FASHION_SHOPPING -> "Check Budget Fit & Smart Alternatives"
                 CoreCategory.MOVIES -> "Plan Movie Night & OTT/Ticket Guide"
                 CoreCategory.STREET_FOOD -> "Build Nearby Street Food Trail"
+                CoreCategory.WELLNESS -> "Build Wellness Routine & Budget Plan"
                 CoreCategory.CUSTOM -> "Run Custom Collection AI Action"
             }
             ElectricLemonButton(

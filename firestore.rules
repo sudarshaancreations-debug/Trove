@@ -68,7 +68,7 @@ service cloud.firestore {
     function isValidUserCollection(data, userId) {
       return data.userId == userId &&
         isValidString(data.name, 1, 60) &&
-        data.categoryKey in ['TRAVEL', 'FOOD_RECIPES', 'FASHION_SHOPPING', 'MOVIES', 'STREET_FOOD', 'CUSTOM'] &&
+        data.categoryKey in ['TRAVEL', 'FOOD_RECIPES', 'FASHION_SHOPPING', 'MOVIES', 'STREET_FOOD', 'WELLNESS', 'CUSTOM'] &&
         isValidString(data.description, 0, 200) &&
         isValidString(data.customAiInstructions, 0, 500) &&
         data.coreCollection is bool;
@@ -84,7 +84,7 @@ service cloud.firestore {
         data.analysisStatus in ['ANALYZED', 'LIMITED_ACCESS', 'FAILED', 'DRAFT'] &&
         isValidString(data.accessLimitationNote, 0, 400) &&
         isValidString(data.primaryCollectionId, 1, 128) &&
-        data.primaryCategory in ['TRAVEL', 'FOOD_RECIPES', 'FASHION_SHOPPING', 'MOVIES', 'STREET_FOOD', 'CUSTOM'] &&
+        data.primaryCategory in ['TRAVEL', 'FOOD_RECIPES', 'FASHION_SHOPPING', 'MOVIES', 'STREET_FOOD', 'WELLNESS', 'CUSTOM'] &&
         isValidStringList(data.secondaryCategories, 6) &&
         isValidStringList(data.tags, 12) &&
         isValidEntityList(data.entities, 15) &&
@@ -106,7 +106,7 @@ service cloud.firestore {
     function isValidExpenseRecord(data, userId) {
       return data.userId == userId &&
         isValidString(data.title, 1, 120) &&
-        data.category in ['ESSENTIAL', 'TRAVEL', 'FOOD', 'SHOPPING', 'ENTERTAINMENT', 'STREET_FOOD', 'SAVINGS', 'CONTINGENCY', 'OTHER'] &&
+        data.category in ['ESSENTIAL', 'TRAVEL', 'FOOD', 'SHOPPING', 'ENTERTAINMENT', 'STREET_FOOD', 'WELLNESS', 'SAVINGS', 'CONTINGENCY', 'OTHER'] &&
         isValidNumber(data.originalAmount, 0, 100000000) &&
         isValidNumber(data.discountAmount, 0, 100000000) &&
         isValidNumber(data.finalAmount, 0, 100000000) &&
@@ -121,7 +121,7 @@ service cloud.firestore {
 
     function isValidCategoryBudget(data, userId) {
       return data.userId == userId &&
-        data.category in ['ESSENTIAL', 'TRAVEL', 'FOOD', 'SHOPPING', 'ENTERTAINMENT', 'STREET_FOOD', 'SAVINGS', 'CONTINGENCY', 'OTHER'] &&
+        data.category in ['ESSENTIAL', 'TRAVEL', 'FOOD', 'SHOPPING', 'ENTERTAINMENT', 'STREET_FOOD', 'WELLNESS', 'SAVINGS', 'CONTINGENCY', 'OTHER'] &&
         isValidNumber(data.allocatedAmount, 0, 100000000) &&
         isValidNumber(data.aiRecommendedAmount, 0, 100000000);
     }
@@ -152,6 +152,84 @@ service cloud.firestore {
         isValidString(data.linkedItemId, 0, 128) &&
         isValidString(data.notes, 0, 300) &&
         data.completed is bool;
+    }
+
+    function isValidFoodSpotRank(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.restaurantName, 1, 100) &&
+        isValidString(data.city, 1, 60) &&
+        isValidString(data.neighborhood, 0, 80) &&
+        isValidString(data.cuisine, 1, 40) &&
+        data.visitStatus in ['BEEN', 'WANT_TO_TRY'] &&
+        data.sentimentTier in ['LOVED', 'FINE', 'SKIP'] &&
+        isValidNumber(data.rankScore, 0, 10) &&
+        data.comparisonsCount is int && data.comparisonsCount >= 0 && data.comparisonsCount <= 10000 &&
+        isValidStringList(data.signatureDishes, 15) &&
+        isValidString(data.unfilteredNote, 0, 400) &&
+        isValidNumber(data.estimatedCostForTwo, 0, 10000000) &&
+        data.sharedToFeed is bool &&
+        (!('latitude' in data) || isValidNumber(data.latitude, -90, 90)) &&
+        (!('longitude' in data) || isValidNumber(data.longitude, -180, 180)) &&
+        (!('photoBase64' in data) || isValidString(data.photoBase64, 0, 180000));
+    }
+
+    function isValidSubscriptionQuota(data, userId) {
+      return data.userId == userId &&
+        data.planTier in ['FREE', 'PLUS_MONTHLY', 'PLUS_YEARLY'] &&
+        isValidString(data.billingPeriodKey, 6, 10) &&
+        isValidString(data.dailyDateKey, 8, 12) &&
+        data.aiImportsUsedThisMonth is int && data.aiImportsUsedThisMonth >= 0 && data.aiImportsUsedThisMonth <= 10000 &&
+        data.aiQueriesUsedThisMonth is int && data.aiQueriesUsedThisMonth >= 0 && data.aiQueriesUsedThisMonth <= 10000 &&
+        data.aiCallsUsedToday is int && data.aiCallsUsedToday >= 0 && data.aiCallsUsedToday <= 1000;
+    }
+
+    function isValidCuratedFoodList(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.title, 1, 80) &&
+        isValidString(data.city, 0, 60) &&
+        isValidString(data.description, 0, 240) &&
+        isValidStringList(data.spotIds, 50);
+    }
+
+    function isValidFollowedFoodie(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.targetUid) &&
+        isValidString(data.targetName, 1, 80);
+    }
+
+    function isValidCommunityTastePost(data) {
+      return isValidId(data.userId) &&
+        isValidString(data.authorName, 1, 80) &&
+        isValidString(data.restaurantName, 1, 100) &&
+        isValidString(data.city, 1, 60) &&
+        isValidString(data.cuisine, 1, 40) &&
+        isValidString(data.topDish, 0, 100) &&
+        data.sentimentTier in ['LOVED', 'FINE', 'SKIP'] &&
+        isValidNumber(data.rankScore, 0, 10) &&
+        isValidString(data.unfilteredNote, 0, 320) &&
+        isValidNumber(data.estimatedCostForTwo, 0, 10000000) &&
+        isValidStringList(data.clinkedByUids, 200) &&
+        data.clinkCount is int && data.clinkCount >= 0 && data.clinkCount <= 100000 &&
+        (!('latitude' in data) || isValidNumber(data.latitude, -90, 90)) &&
+        (!('longitude' in data) || isValidNumber(data.longitude, -180, 180)) &&
+        (!('photoBase64' in data) || isValidString(data.photoBase64, 0, 180000));
+    }
+
+    function isValidTasteComment(data) {
+      return isValidId(data.userId) &&
+        isValidString(data.authorName, 1, 80) &&
+        isValidString(data.text, 1, 240);
+    }
+
+    function isValidRecurringBill(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.title, 1, 100) &&
+        data.category in ['ESSENTIAL', 'TRAVEL', 'FOOD', 'SHOPPING', 'ENTERTAINMENT', 'STREET_FOOD', 'WELLNESS', 'SAVINGS', 'CONTINGENCY', 'OTHER'] &&
+        isValidNumber(data.amount, 0, 100000000) &&
+        data.dueDayOfMonth is int && data.dueDayOfMonth >= 1 && data.dueDayOfMonth <= 31 &&
+        isValidString(data.merchantName, 0, 120) &&
+        data.active is bool &&
+        isValidString(data.lastLoggedMonthKey, 0, 10);
     }
 
     // --- USER ROOT PROFILE (PII strictly owner-only) ---
@@ -425,6 +503,221 @@ service cloud.firestore {
           ]);
 
         allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+
+      // --- PERSONAL FOOD SPOTS & HEAD-TO-HEAD RANKINGS ---
+      match /food_spots/{spotId} {
+        allow get: if isOwner(userId) && isValidId(spotId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(spotId) &&
+          incoming().keys().hasAll([
+            'userId', 'restaurantName', 'city', 'neighborhood', 'cuisine',
+            'visitStatus', 'sentimentTier', 'rankScore', 'comparisonsCount',
+            'signatureDishes', 'unfilteredNote', 'estimatedCostForTwo',
+            'sharedToFeed', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'restaurantName', 'city', 'neighborhood', 'cuisine',
+            'visitStatus', 'sentimentTier', 'rankScore', 'comparisonsCount',
+            'signatureDishes', 'unfilteredNote', 'estimatedCostForTwo',
+            'sharedToFeed', 'latitude', 'longitude', 'photoBase64', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidFoodSpotRank(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(spotId) &&
+          isValidFoodSpotRank(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'restaurantName', 'city', 'neighborhood', 'cuisine',
+            'visitStatus', 'sentimentTier', 'rankScore', 'comparisonsCount',
+            'signatureDishes', 'unfilteredNote', 'estimatedCostForTwo',
+            'sharedToFeed', 'latitude', 'longitude', 'photoBase64', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(spotId);
+      }
+
+      // --- CURATED FOOD LISTS ---
+      match /food_lists/{listId} {
+        allow get: if isOwner(userId) && isValidId(listId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(listId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'city', 'description', 'spotIds', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'city', 'description', 'spotIds', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidCuratedFoodList(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(listId) &&
+          isValidCuratedFoodList(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'city', 'description', 'spotIds', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(listId);
+      }
+
+      // --- FOLLOWED FOODIES ---
+      match /followed_foodies/{targetUid} {
+        allow get: if isOwner(userId) && isValidId(targetUid);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(targetUid) &&
+          incoming().keys().hasAll(['userId', 'targetUid', 'targetName', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'targetUid', 'targetName', 'createdAt']) &&
+          incoming().targetUid == targetUid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidFollowedFoodie(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(targetUid);
+      }
+
+      // --- SUBSCRIPTION PLAN & MONTHLY AI USAGE QUOTA ---
+      match /subscription/{subId} {
+        allow get: if isOwner(userId) && isValidId(subId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(subId) &&
+          incoming().keys().hasAll([
+            'userId', 'planTier', 'billingPeriodKey', 'dailyDateKey',
+            'aiImportsUsedThisMonth', 'aiQueriesUsedThisMonth', 'aiCallsUsedToday',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'planTier', 'billingPeriodKey', 'dailyDateKey',
+            'aiImportsUsedThisMonth', 'aiQueriesUsedThisMonth', 'aiCallsUsedToday',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidSubscriptionQuota(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(subId) &&
+          isValidSubscriptionQuota(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'planTier', 'billingPeriodKey', 'dailyDateKey',
+            'aiImportsUsedThisMonth', 'aiQueriesUsedThisMonth', 'aiCallsUsedToday',
+            'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(subId);
+      }
+
+      // --- RECURRING BILLS & SUBSCRIPTIONS ---
+      match /recurring_bills/{billId} {
+        allow get: if isOwner(userId) && isValidId(billId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(billId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'category', 'amount', 'dueDayOfMonth',
+            'merchantName', 'active', 'lastLoggedMonthKey', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'category', 'amount', 'dueDayOfMonth',
+            'merchantName', 'active', 'lastLoggedMonthKey', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidRecurringBill(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(billId) &&
+          isValidRecurringBill(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'amount', 'dueDayOfMonth',
+            'merchantName', 'active', 'lastLoggedMonthKey', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(billId);
+      }
+    }
+
+    // --- COMMUNITY SOCIAL FOOD FEED (AUTHENTICATED, UNFILTERED, NO PAID PROMOTIONS) ---
+    match /taste_feed/{postId} {
+      allow get: if isSignedIn() && isValidId(postId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(postId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'userId', 'authorName', 'restaurantName', 'city', 'cuisine', 'topDish',
+          'sentimentTier', 'rankScore', 'unfilteredNote', 'estimatedCostForTwo',
+          'clinkedByUids', 'clinkCount', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'authorName', 'restaurantName', 'city', 'cuisine', 'topDish',
+          'sentimentTier', 'rankScore', 'unfilteredNote', 'estimatedCostForTwo',
+          'clinkedByUids', 'clinkCount', 'latitude', 'longitude', 'photoBase64',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidCommunityTastePost(incoming());
+
+      // Any signed-in user may Clink/un-Clink a post (strictly limited to clinkedByUids, clinkCount, updatedAt);
+      // authors retain delete control and cannot be impersonated.
+      allow update: if isSignedIn() &&
+        isValidId(postId) &&
+        isValidCommunityTastePost(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'clinkedByUids', 'clinkCount', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() &&
+        isValidId(postId) &&
+        existing().userId == request.auth.uid;
+
+      // --- COMMENTS ON COMMUNITY TASTE FEED POSTS ---
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(commentId);
+        allow list: if isSignedIn();
+
+        allow create: if isSignedIn() &&
+          isValidId(commentId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'authorName', 'text', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'authorName', 'text', 'createdAt']) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTasteComment(incoming());
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+          isValidId(commentId) &&
+          existing().userId == request.auth.uid;
       }
     }
   }
