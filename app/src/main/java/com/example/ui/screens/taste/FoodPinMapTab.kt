@@ -195,7 +195,7 @@ fun FoodPinMapTab(
     val filteredSpots = remember(allSpots, selectedCity, statusFilter, mapLayer) {
         if (mapLayer != "MY") emptyList()
         else allSpots.filter { spot ->
-            val cityMatch = selectedCity == "All Cities" || spot.city.equals(selectedCity, ignoreCase = true)
+            val cityMatch = com.example.data.model.matchesCityFilter(spot.city, selectedCity)
             val statusMatch = statusFilter == "ALL" || spot.visitStatus == statusFilter
             cityMatch && statusMatch
         }
@@ -208,7 +208,7 @@ fun FoodPinMapTab(
                 "FRIENDS" -> post.userId in followedUids
                 else -> post.userId != currentUserId
             }
-            val cityMatch = selectedCity == "All Cities" || post.city.equals(selectedCity, ignoreCase = true)
+            val cityMatch = com.example.data.model.matchesCityFilter(post.city, selectedCity)
             layerMatch && cityMatch
         }
     }
@@ -582,8 +582,14 @@ fun FoodPinMapTab(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 ) {
                                     if (isBeen) {
+                                        val rankNum = allSpots
+                                            .filter { it.visitStatus == FoodVisitStatus.BEEN.key }
+                                            .sortedByDescending { it.rankScore }
+                                            .indexOfFirst { it.id == spot.id }
+                                            .takeIf { it >= 0 }
+                                            ?.plus(1)
                                         Text(
-                                            text = String.format(Locale.US, "%.1f", spot.rankScore),
+                                            text = rankNum?.let { "#$it" } ?: TasteSentimentTier.fromKey(spot.sentimentTier).emojiLabel,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = if (isSelected) tc.lemon else tc.lemonInk,
                                             fontWeight = FontWeight.ExtraBold
@@ -665,7 +671,7 @@ fun FoodPinMapTab(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 ) {
                                     Text(
-                                        text = String.format(Locale.US, "%.1f", post.rankScore),
+                                        text = TasteSentimentTier.fromKey(post.sentimentTier).emojiLabel,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = tc.lemon,
                                         fontWeight = FontWeight.ExtraBold
@@ -912,7 +918,7 @@ fun FoodPinMapTab(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (isBeen) {
                                 StatusPill(
-                                    text = "${String.format(Locale.US, "%.1f", selectedSpot.rankScore)} · ${tier.emojiLabel}",
+                                    text = tier.label,
                                     backgroundColor = tc.lemon,
                                     contentColor = tc.lemonInk
                                 )
@@ -1051,7 +1057,7 @@ fun FoodPinMapTab(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusPill(
-                                text = "${String.format(Locale.US, "%.1f", selectedFeedPost.rankScore)} · ${tier.emojiLabel}",
+                                text = tier.label,
                                 backgroundColor = tc.lemon,
                                 contentColor = tc.lemonInk
                             )

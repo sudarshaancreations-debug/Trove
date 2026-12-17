@@ -9,10 +9,13 @@ import com.example.data.model.AiAnalysisDraft
 import com.example.data.model.AiPalateSuggestion
 import com.example.data.model.ContingencyPlanResult
 import com.example.data.model.CoreCategory
+import com.example.data.model.DietaryPreference
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseRecord
 import com.example.data.model.ExtractedEntity
 import com.example.data.model.FoodSpotRank
+import com.example.data.model.FoodVisitStatus
+import com.example.data.model.ImportedFoodSpotDraft
 import com.example.data.model.LifestyleRecommendation
 import com.example.data.model.NaturalLanguageSearchResult
 import com.example.data.model.SafeToSpendSummary
@@ -407,6 +410,35 @@ class GeminiAiService {
         schema = receiptScanSchema,
         temperature = 0.1f,
         maxTokens = 1024
+    )
+
+    // 10. Multi-Channel Food Spot Importer (Swiggy, Zomato, Toing, Ownly, Google Maps, Lists, Reels)
+    private val foodImportSchema = Schema.obj(
+        properties = mapOf(
+            "spots" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "restaurantName" to Schema.string(description = "Restaurant, cafe, cloud kitchen, or stall name"),
+                        "city" to Schema.string(description = "City name such as Bangalore or Hyderabad"),
+                        "neighborhood" to Schema.string(description = "Area or neighborhood if mentioned, else empty"),
+                        "cuisine" to Schema.string(description = "Best matching cuisine label"),
+                        "signatureDishes" to Schema.array(
+                            items = Schema.string(),
+                            description = "Specific dishes ordered or recommended"
+                        ),
+                        "estimatedCostForTwo" to Schema.double(description = "Estimated cost for two in user currency, 0 if unknown"),
+                        "note" to Schema.string(description = "Short helpful context note from the pasted text or order receipt")
+                    )
+                ),
+                description = "All distinct restaurants/food spots extracted from the input"
+            )
+        )
+    )
+
+    private val foodImportModels = jsonModelPair(
+        schema = foodImportSchema,
+        temperature = 0.15f,
+        maxTokens = 4096
     )
 
     suspend fun analyzeImportedContent(
@@ -822,24 +854,27 @@ class GeminiAiService {
     suspend fun generatePalateSuggestions(
         rankedSpots: List<FoodSpotRank>,
         safeToSpend: Double,
-        currency: String
+        currency: String,
+        dietaryPreference: DietaryPreference = DietaryPreference.NOTHING_OFF_LIMITS
     ): Result<List<AiPalateSuggestion>> {
         return try {
             val profileContext = rankedSpots.take(20).joinToString("\n") { spot ->
                 "- ${spot.restaurantName} (${spot.city}, ${spot.cuisine}) | Score=${spot.rankScore}/10 (${spot.sentimentTier}) | Dishes=${spot.signatureDishes.joinToString(", ")} | CostFor2=${spot.estimatedCostForTwo} | Note=${spot.unfilteredNote}"
             }
-            val primaryCity = rankedSpots.firstOrNull()?.city?.ifBlank { "Bengaluru" } ?: "Bengaluru"
+            val primaryCity = rankedSpots.firstOrNull()?.city?.ifBlank { "Bangalore" } ?: "Bangalore"
             val prompt = buildString {
                 appendLine("You are Trove Taste Club's unfiltered food palate matcher.")
                 appendLine("Recommend 3 specific dish & dining experiences tailored to this user's real rankings and budget.")
                 appendLine("User currency: $currency | Remaining Safe-to-Spend: ${FinancialEngine.formatCurrency(safeToSpend, currency)}")
                 appendLine("Primary city: $primaryCity")
-                appendLine("User's ranked food spots:\n${profileContext.ifBlank { "(No spots ranked yet — suggest 3 iconic, budget-smart local dish hunts in $primaryCity such as benne dosa, hyderabadi dum biryani, or filter coffee + podi idli)" }}")
+                appendLine("Dietary preference: ${dietaryPreference.label}")
+                appendLine("User's ranked food spots:\n${profileContext.ifBlank { "(No spots ranked yet — suggest 3 iconic, budget-smart local dish hunts in $primaryCity matching their dietary preference)" }}")
                 appendLine()
                 appendLine("RULES:")
-                appendLine("1. Focus on specific standout dishes rather than generic star ratings.")
-                appendLine("2. Keep estimatedCostForTwo realistic and comfortable within Safe-to-Spend.")
-                appendLine("3. Never promote sponsored chains or fabricate guaranteed live menus/prices.")
+                appendLine("1. Strictly respect the user's dietary preference (${dietaryPreference.label}).")
+                appendLine("2. Focus on specific standout dishes rather than generic star ratings.")
+                appendLine("3. Keep estimatedCostForTwo realistic and comfortable within Safe-to-Spend.")
+                appendLine("4. Never promote sponsored chains or fabricate guaranteed live menus/prices.")
             }
 
             val jsonText = streamWithFallback(palateModels, prompt)
@@ -917,6 +952,85 @@ class GeminiAiService {
             throw e
         } catch (e: Exception) {
             Log.e(AI_TAG, "Receipt scan failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun parseImportedFoodSpots(
+        rawInput: String,
+        sourcePlatform: String,
+        defaultCity: String,
+        currency: String,
+        bitmap: Bitmap? = null
+    ): Result<List<ImportedFoodSpotDraft>> {
+        return try {
+            val isDeliveryHistory = sourcePlatform.uppercase() in setOf("SWIGGY", "ZOMATO", "TOING", "OWNLY")
+            val prompt = buildString {
+                appendLine("You are Trove Taste Club's Food Place & Order History Importer.")
+                appendLine("Extract every distinct restaurant, cafe, cloud kitchen, or food spot from the user's input.")
+                appendLine("Source platform: $sourcePlatform")
+                appendLine("Default city if not explicitly mentioned: $defaultCity")
+                appendLine("User currency: $currency")
+                if (rawInput.isNotBlank()) {
+                    appendLine("User pasted text / URL / order history:\n$rawInput")
+                }
+                appendLine()
+                appendLine("RULES:")
+                appendLine("1. Extract ONLY real places or orders clearly present in the text or screenshot. Never invent restaurants.")
+                appendLine("2. For delivery apps (Swiggy, Zomato, Toing, Ownly), extract the restaurant name, ordered dishes, locality if shown, and estimate cost for two from the order total if visible.")
+                appendLine("3. For Google Maps links or copied lists (WhatsApp/Notes), split every distinct restaurant into its own entry with its neighborhood and dish tip if mentioned.")
+                appendLine("4. Use concise cuisine categories such as Biryani, Dosa & South Indian, Pizza & Italian, Cafe & Coffee, Street Food & Chaat, Kebabs & North Indian, Pan-Asian & Ramen, Bakery & Desserts, Burgers & Fast Casual, Coastal & Seafood, or Other.")
+            }
+
+            val payload = content {
+                if (bitmap != null) {
+                    image(bitmap)
+                }
+                text(prompt)
+            }
+            val jsonText = streamContentWithFallback(foodImportModels, payload)
+            if (jsonText.isBlank()) throw IllegalStateException("AI could not find any restaurants in this input.")
+            val json = JSONObject(jsonText)
+            val arr = json.optJSONArray("spots")
+            val results = mutableListOf<ImportedFoodSpotDraft>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val name = obj.optString("restaurantName").trim()
+                    if (name.isNotBlank()) {
+                        val rawNote = obj.optString("note").trim()
+                        val taggedNote = buildString {
+                            append("Imported from $sourcePlatform")
+                            if (rawNote.isNotBlank()) append(" · $rawNote")
+                        }.take(320)
+                        results.add(
+                            ImportedFoodSpotDraft(
+                                restaurantName = name.take(100),
+                                city = obj.optString("city").trim().ifBlank { defaultCity },
+                                neighborhood = obj.optString("neighborhood").trim().take(80),
+                                cuisine = obj.optString("cuisine").trim().ifBlank { "Other" },
+                                signatureDishes = parseStringList(obj.optJSONArray("signatureDishes")).take(8),
+                                estimatedCostForTwo = obj.optDouble("estimatedCostForTwo", 0.0).coerceAtLeast(0.0),
+                                sourcePlatform = sourcePlatform,
+                                note = taggedNote,
+                                visitStatus = if (isDeliveryHistory) FoodVisitStatus.BEEN.key else FoodVisitStatus.WANT_TO_TRY.key
+                            )
+                        )
+                    }
+                }
+            }
+            if (results.isEmpty()) {
+                Result.failure(Exception("No restaurant names detected yet. Try pasting the place names or uploading an order screenshot."))
+            } else {
+                Result.success(results.distinctBy { it.restaurantName.lowercase() })
+            }
+        } catch (e: TimeoutCancellationException) {
+            Log.e(AI_TAG, "Food import timed out after failover", e)
+            Result.failure(Exception("Import took too long. Please tap Retry."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_TAG, "Food import failed", e)
             Result.failure(e)
         }
     }

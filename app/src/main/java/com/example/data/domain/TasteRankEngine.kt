@@ -333,18 +333,18 @@ object TasteRankEngine {
             }
         }.filter { entry ->
             entry.name.isNotBlank() &&
-                (cityFilter == "All Cities" || entry.city.equals(cityFilter, ignoreCase = true))
+                com.example.data.model.matchesCityFilter(entry.city, cityFilter)
         }
 
         return combined
-            .groupBy { "${it.name.lowercase()}|${it.city.lowercase()}" }
+            .groupBy { "${it.name.lowercase()}|${com.example.data.model.normalizeClinkCity(it.city).lowercase()}" }
             .values
             .map { group ->
                 val head = group.first()
                 val priced = group.filter { it.cost > 0.0 }
                 CityLeaderboardEntry(
                     restaurantName = head.name,
-                    city = head.city,
+                    city = com.example.data.model.normalizeClinkCity(head.city),
                     cuisine = head.cuisine,
                     averageScore = round1(group.map { it.score }.average()),
                     reviewsCount = group.size,
@@ -361,4 +361,220 @@ object TasteRankEngine {
             )
             .take(25)
     }
+
+    /**
+     * Haversine great-circle distance in kilometers for "1.5 km away" Saved & Popular badges.
+     */
+    fun computeDistanceKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        if ((abs(lat1) < 0.0001 && abs(lng1) < 0.0001) || (abs(lat2) < 0.0001 && abs(lng2) < 0.0001)) {
+            return -1.0
+        }
+        val earthRadiusKm = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = kotlin.math.sin(dLat / 2.0) * kotlin.math.sin(dLat / 2.0) +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLng / 2.0) * kotlin.math.sin(dLng / 2.0)
+        val c = 2.0 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0)))
+        return round1(earthRadiusKm * c)
+    }
+
+    fun formatDistanceKm(distanceKm: Double): String {
+        if (distanceKm < 0.0) return ""
+        return if (distanceKm < 1.0) "${(distanceKm * 1000).roundToInt()} m" else "${round1(distanceKm)} km"
+    }
+
+    /**
+     * Progressive Clink-style unlocks:
+     * - Derived 0-10 rank scores unlock after 5 ranked places.
+     * - Full Taste Twins ("For You") unlocks after 6 ranked places/dishes AND 1 friend invite (or 10+ logged spots).
+     */
+    fun computeUnlockProgress(
+        beenSpots: List<FoodSpotRank>,
+        invitesSentCount: Int
+    ): com.example.data.model.TasteUnlockProgress {
+        val rankedCount = beenSpots.size
+        val dishesCount = beenSpots.sumOf { it.signatureDishes.size }
+        val rankScoreTarget = 5
+        val twinsTargetSpots = 6
+        val combinedActivity = rankedCount + dishesCount
+        val rankScoreUnlocked = rankedCount >= rankScoreTarget
+        val tasteTwinsUnlocked = (combinedActivity >= twinsTargetSpots && invitesSentCount >= 1) || rankedCount >= 8
+        return com.example.data.model.TasteUnlockProgress(
+            rankedSpotsCount = rankedCount,
+            totalDishesCount = dishesCount,
+            invitesSentCount = invitesSentCount,
+            rankScoreUnlocked = rankScoreUnlocked,
+            rankScoreTarget = rankScoreTarget,
+            tasteTwinsUnlocked = tasteTwinsUnlocked,
+            tasteTwinsTargetSpots = twinsTargetSpots
+        )
+    }
+
+    /**
+     * Computes category-specific Taste Match % (e.g., Dosa vs Biryani vs Filter Coffee)
+     * comparing the user's ranked spots and another foodie's posts within each dish category.
+     */
+    fun computeCategoryPalateMatches(
+        myBeenSpots: List<FoodSpotRank>,
+        otherPosts: List<CommunityTastePost>
+    ): List<com.example.data.model.CategoryTasteMatch> {
+        val results = mutableListOf<com.example.data.model.CategoryTasteMatch>()
+        com.example.data.model.FOLLOWABLE_DISH_CATEGORIES.forEach { cat ->
+            val mine = myBeenSpots.filter {
+                com.example.data.model.matchesDishCategory(cat.key, it.cuisine, it.signatureDishes, it.restaurantName, it.unfilteredNote)
+            }
+            val theirs = otherPosts.filter {
+                com.example.data.model.matchesDishCategory(cat.key, it.cuisine, listOf(it.topDish), it.restaurantName, it.unfilteredNote)
+            }
+            if (theirs.isNotEmpty()) {
+                val pct = if (mine.isEmpty()) {
+                    54
+                } else {
+                    val myAvg = mine.map { it.rankScore }.average()
+                    val theirAvg = theirs.map { it.rankScore }.average()
+                    val sharedSpots = mine.map { it.restaurantName.lowercase() }.toSet()
+                        .intersect(theirs.map { it.restaurantName.lowercase() }.toSet()).size
+                    val proximity = (1.0 - (abs(myAvg - theirAvg) / 5.0).coerceIn(0.0, 1.0)) * 38.0
+                    (52.0 + proximity + (sharedSpots * 9.0)).roundToInt().coerceIn(40, 99)
+                }
+                results.add(
+                    com.example.data.model.CategoryTasteMatch(
+                        category = cat.label,
+                        matchPercent = pct,
+                        sharedSignals = mine.size + theirs.size
+                    )
+                )
+            }
+        }
+        return results.sortedByDescending { it.matchPercent }.take(4)
+    }
+
+    /**
+     * Builds ranked Taste Twins from community posts, excluding the signed-in user and blocked users.
+     */
+    fun computeTasteTwins(
+        myBeenSpots: List<FoodSpotRank>,
+        communityPosts: List<CommunityTastePost>,
+        currentUserId: String,
+        blockedUserIds: Set<String>
+    ): List<com.example.data.model.TasteTwinSummary> {
+        return communityPosts
+            .filter { it.userId != currentUserId && it.userId !in blockedUserIds }
+            .groupBy { it.userId }
+            .entries
+            .map { (uid, authorPosts) ->
+                val primary = authorPosts.first()
+                val overall = computePalateMatch(myBeenSpots, authorPosts)
+                val catMatches = computeCategoryPalateMatches(myBeenSpots, authorPosts)
+                val handle = "@" + primary.authorName
+                    .lowercase()
+                    .replace(Regex("[^a-z0-9]+"), "_")
+                    .trim('_')
+                    .ifBlank { "foodie" }
+                com.example.data.model.TasteTwinSummary(
+                    userId = uid,
+                    authorName = primary.authorName.ifBlank { "Trove Foodie" },
+                    handle = handle,
+                    city = com.example.data.model.normalizeClinkCity(primary.city).ifBlank { "Bangalore" },
+                    overallMatchPercent = overall.matchPercent,
+                    categoryMatches = catMatches,
+                    topRankedSpots = authorPosts.sortedByDescending { it.rankScore }.take(3),
+                    sharedCuisines = overall.sharedCuisines
+                )
+            }
+            .sortedByDescending { it.overallMatchPercent }
+    }
+
+    /**
+     * Builds the Clink-style Weekly City Digest dynamically from real city activity.
+     */
+    fun buildWeeklyCityDigest(
+        selectedCity: String,
+        selectedNeighborhood: String,
+        communityPosts: List<CommunityTastePost>,
+        myBeenSpots: List<FoodSpotRank>
+    ): com.example.data.model.WeeklyCityDigest {
+        val city = if (selectedCity == "All Cities" || selectedCity.isBlank()) {
+            "Bangalore"
+        } else {
+            com.example.data.model.normalizeClinkCity(selectedCity)
+        }
+        val cityPosts = communityPosts.filter { com.example.data.model.matchesCityFilter(it.city, city) }
+        val citySpots = myBeenSpots.filter { com.example.data.model.matchesCityFilter(it.city, city) }
+        val uniquePlaces = (cityPosts.map { it.restaurantName.trim() } + citySpots.map { it.restaurantName.trim() })
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+        val uniqueAuthors = cityPosts.map { it.userId }.distinct()
+        val firstReviewCount = cityPosts.groupBy { it.restaurantName.lowercase() }.count { it.value.size == 1 }
+        val topDish = (cityPosts.map { it.topDish } + citySpots.flatMap { it.signatureDishes })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key ?: if (city == "Hyderabad") "Mutton Dum Biryani" else "Benne Masala Dosa"
+        val mood = when {
+            uniquePlaces.size >= 8 -> "busy"
+            uniquePlaces.size >= 4 -> "tasty"
+            else -> "fresh"
+        }
+        val weekOfYear = java.util.Calendar.getInstance().get(java.util.Calendar.WEEK_OF_YEAR).coerceAtLeast(1)
+        return com.example.data.model.WeeklyCityDigest(
+            issueNumber = weekOfYear,
+            city = city,
+            neighborhood = selectedNeighborhood.ifBlank { if (city == "Hyderabad") "Jubilee Hills" else "Jayanagar" },
+            moodWord = mood,
+            placesRankedNearYou = uniquePlaces.size.coerceAtLeast(1),
+            firstReviewsCount = firstReviewCount.coerceAtLeast(citySpots.size.coerceAtMost(3)),
+            newFacesCount = uniqueAuthors.size.coerceAtLeast(1),
+            topTrendingDish = topDish,
+            spotlightSpots = uniquePlaces.take(4)
+        )
+    }
+
+    /**
+     * Derives activity notifications from real clinks, Taste Twins, and unlock milestones.
+     */
+    fun buildNotifications(
+        myBeenSpots: List<FoodSpotRank>,
+        communityPosts: List<CommunityTastePost>,
+        currentUserId: String,
+        blockedUserIds: Set<String>
+    ): List<com.example.data.model.TasteNotificationItem> {
+        val list = mutableListOf<com.example.data.model.TasteNotificationItem>()
+        communityPosts
+            .filter { it.userId == currentUserId && it.clinkCount > 0 }
+            .forEach { ownPost ->
+                list.add(
+                    com.example.data.model.TasteNotificationItem(
+                        id = "notif_clink_${ownPost.id}",
+                        title = "${ownPost.clinkCount} ${if (ownPost.clinkCount == 1) "foodie" else "foodies"} clinked your take",
+                        subtitle = "${ownPost.restaurantName} · ${ownPost.topDish.ifBlank { ownPost.cuisine }}",
+                        badge = "CLINK"
+                    )
+                )
+            }
+        val twins = computeTasteTwins(myBeenSpots, communityPosts, currentUserId, blockedUserIds)
+        twins.take(3).forEach { twin ->
+            val topCat = twin.categoryMatches.firstOrNull()
+            val detail = if (topCat != null) {
+                "${twin.overallMatchPercent}% overall · ${topCat.matchPercent}% on ${topCat.category}"
+            } else {
+                "${twin.overallMatchPercent}% palate overlap in ${twin.city}"
+            }
+            list.add(
+                com.example.data.model.TasteNotificationItem(
+                    id = "notif_twin_${twin.userId}",
+                    title = "Taste Match with ${twin.authorName}",
+                    subtitle = detail,
+                    badge = "${twin.overallMatchPercent}%",
+                    targetUid = twin.userId,
+                    targetName = twin.authorName
+                )
+            )
+        }
+        return list
+    }
 }
+

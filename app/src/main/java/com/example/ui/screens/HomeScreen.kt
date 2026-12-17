@@ -70,18 +70,23 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.TrovePreferences
 import com.example.data.domain.FinancialEngine
+import com.example.data.model.CompanionProgressEngine
 import com.example.data.model.CoreCategory
 import com.example.data.model.GroundedResearchMode
 import com.example.data.model.GroundedResearchState
 import com.example.data.model.LifestyleRecommendation
 import com.example.data.model.NaturalLanguageSearchResult
 import com.example.data.model.SavedContentItem
+import com.example.ui.components.CompanionWorldHeroCard
 import com.example.ui.components.ElectricLemonButton
 import com.example.ui.components.GroundedResearchCard
 import com.example.ui.components.PorcelainCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TroveTab
+import com.example.ui.components.WeeklyLeaderboardDialog
+import com.example.ui.components.WeeklyProofAndShareDialog
 import com.example.ui.components.openGoogleMapsSearch
 import com.example.ui.theme.LocalTroveColors
 import com.example.ui.theme.adaptive.AmberEstimate
@@ -125,6 +130,58 @@ fun HomeScreen(
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     val currency = state.profile.currency
+    var companionStreak by remember { mutableStateOf(TrovePreferences.getCompanionStreakState(context)) }
+    var showLeaderboardDialog by remember { mutableStateOf(false) }
+    var showWeeklyProofDialog by remember { mutableStateOf(false) }
+
+    val tastePrefs = remember(state.profile.displayName) {
+        TrovePreferences.getTasteProfilePrefs(context, state.profile.displayName)
+    }
+    val weeklyProof = remember(
+        state.profile.displayName,
+        companionStreak,
+        rankedSpotsCount,
+        state.savedItems.size,
+        state.expenses.size,
+        state.safeToSpend,
+        currency
+    ) {
+        val effectiveBudget = (state.safeToSpend.safeToSpend + state.safeToSpend.totalActualSpent)
+            .coerceAtLeast(1.0)
+        CompanionProgressEngine.buildWeeklyProof(
+            displayName = state.profile.displayName,
+            streak = companionStreak,
+            rankedSpotsCount = rankedSpotsCount,
+            savedItemsCount = state.savedItems.size,
+            expensesCount = state.expenses.size,
+            safeToSpend = state.safeToSpend.safeToSpend,
+            monthlyBudget = effectiveBudget,
+            currency = currency
+        )
+    }
+    val leaderboardEntries = remember(
+        state.profile.displayName,
+        tastePrefs.handle,
+        tastePrefs.selectedCity,
+        weeklyProof.totalXp,
+        companionStreak.currentStreakDays,
+        rankedSpotsCount,
+        companionStreak.preset
+    ) {
+        CompanionProgressEngine.buildLeaderboard(
+            currentUserName = state.profile.displayName,
+            currentUserHandle = tastePrefs.handle,
+            currentCity = tastePrefs.selectedCity,
+            userXp = weeklyProof.totalXp,
+            userStreak = companionStreak.currentStreakDays,
+            userSpots = rankedSpotsCount,
+            userPreset = companionStreak.preset
+        )
+    }
+    val myLeaderboardRank = remember(leaderboardEntries) {
+        leaderboardEntries.indexOfFirst { it.isCurrentUser }.let { if (it >= 0) it + 1 else 1 }
+    }
+
     val greeting = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good Morning"
@@ -200,6 +257,23 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // 1b. First-3-Seconds Interactive 3D Companion World, Streak & Weekly Proof Hero
+        item {
+            CompanionWorldHeroCard(
+                streak = companionStreak,
+                proof = weeklyProof,
+                leaderboardRank = myLeaderboardRank,
+                onSelectPreset = { preset ->
+                    companionStreak = TrovePreferences.setCompanionPreset(context, preset)
+                },
+                onDailyCheckIn = {
+                    companionStreak = TrovePreferences.recordDailyCompanionCheckIn(context)
+                },
+                onOpenLeaderboard = { showLeaderboardDialog = true },
+                onOpenWeeklyProof = { showWeeklyProofDialog = true }
+            )
         }
 
         // 2. Smart Natural-Language Search Bar
@@ -590,16 +664,16 @@ fun HomeScreen(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Taste Club · Rank, Don't Rate",
+                                text = "Taste Club · Unfiltered Food Thoughts",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = DeepPlum,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = if (rankedSpotsCount > 0) {
-                                    "$rankedSpotsCount spots ranked · Head-to-head battles, curated lists & unfiltered feed"
+                                    "$rankedSpotsCount spots ranked · No stars, follow Biryani/Dosa/Pizza & live feed (BLR & HYD)"
                                 } else {
-                                    "Compare dishes head-to-head, build city food lists & share story cards"
+                                    "Log how meals felt with quick this-or-that picks, follow dishes & share lists"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedPlum,
@@ -1059,6 +1133,22 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showLeaderboardDialog) {
+        WeeklyLeaderboardDialog(
+            entries = leaderboardEntries,
+            onDismiss = { showLeaderboardDialog = false }
+        )
+    }
+
+    if (showWeeklyProofDialog) {
+        WeeklyProofAndShareDialog(
+            displayName = state.profile.displayName,
+            streak = companionStreak,
+            proof = weeklyProof,
+            onDismiss = { showWeeklyProofDialog = false }
+        )
     }
 }
 

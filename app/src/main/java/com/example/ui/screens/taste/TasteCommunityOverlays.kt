@@ -67,16 +67,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.TastePhotoHelper
 import com.example.data.domain.FinancialEngine
 import com.example.data.domain.TasteRankEngine
+import com.example.data.model.CLINK_LAUNCH_CITIES
 import com.example.data.model.CityLeaderboardEntry
 import com.example.data.model.CommunityTastePost
 import com.example.data.model.FoodSpotRank
 import com.example.data.model.TasteComment
+import com.example.data.model.TasteSentimentTier
+import com.example.data.model.normalizeClinkCity
 import com.example.ui.components.PorcelainCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.openGoogleMapsSearch
 import com.example.ui.theme.LocalTroveColors
 import kotlinx.coroutines.flow.Flow
-import java.util.Locale
 
 @Composable
 fun MealPhotoBanner(
@@ -112,6 +114,7 @@ fun FoodieProfileDialog(
     onToggleFollow: (String, String) -> Unit,
     onBookmarkPost: (CommunityTastePost) -> Unit,
     onToggleClink: (CommunityTastePost) -> Unit,
+    onBlockUser: ((String, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val tc = LocalTroveColors.current
@@ -120,6 +123,9 @@ fun FoodieProfileDialog(
     }
     val palateMatch = remember(myBeenSpots, authorPosts) {
         TasteRankEngine.computePalateMatch(myBeenSpots, authorPosts)
+    }
+    val categoryMatches = remember(myBeenSpots, authorPosts) {
+        TasteRankEngine.computeCategoryPalateMatches(myBeenSpots, authorPosts)
     }
     val avgScore = remember(authorPosts) {
         if (authorPosts.isEmpty()) 0.0 else authorPosts.map { it.rankScore }.average()
@@ -249,7 +255,20 @@ fun FoodieProfileDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = tc.inkPrimary
                             )
-                            if (palateMatch.sharedCuisines.isNotEmpty()) {
+                            if (categoryMatches.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    categoryMatches.forEach { cm ->
+                                        StatusPill(
+                                            text = "${cm.category} ${cm.matchPercent}%",
+                                            backgroundColor = tc.surface,
+                                            contentColor = tc.accentPrimary
+                                        )
+                                    }
+                                }
+                            } else if (palateMatch.sharedCuisines.isNotEmpty()) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -263,16 +282,28 @@ fun FoodieProfileDialog(
                                     }
                                 }
                             }
+                            if (onBlockUser != null) {
+                                TextButton(
+                                    onClick = {
+                                        onBlockUser(targetUid, targetName)
+                                        onDismiss()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Block user", color = tc.alert, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                     }
                 }
 
-                // Quick Stats Row
+                // Quick Stats Row (zero star scores)
+                val lovedCount = authorPosts.count { it.sentimentTier == TasteSentimentTier.LOVED.key }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ProfileMiniStat("Avg Score", if (avgScore > 0) String.format(Locale.US, "%.1f", avgScore) else "—", Modifier.weight(1f))
+                    ProfileMiniStat("Loved", "$lovedCount", Modifier.weight(1f))
                     ProfileMiniStat("Total Clinks", "${authorPosts.sumOf { it.clinkCount }}", Modifier.weight(1f))
                     ProfileMiniStat("Shared Takes", "${authorPosts.size}", Modifier.weight(1f))
                 }
@@ -315,13 +346,13 @@ fun FoodieProfileDialog(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${post.cuisine} · ${post.city}${if (post.topDish.isNotBlank()) " · Try: ${post.topDish}" else ""}",
+                                        text = "${post.cuisine} · ${normalizeClinkCity(post.city)}${if (post.topDish.isNotBlank()) " · Ordered: ${post.topDish}" else ""}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = tc.inkMuted
                                     )
                                 }
                                 StatusPill(
-                                    text = String.format(Locale.US, "%.1f", post.rankScore),
+                                    text = TasteSentimentTier.fromKey(post.sentimentTier).emojiLabel,
                                     backgroundColor = tc.lemon,
                                     contentColor = tc.lemonInk
                                 )
@@ -563,11 +594,9 @@ fun CityLeaderboardList(
     val tc = LocalTroveColors.current
     val cities = remember(communityPosts, myBeenSpots) {
         val set = (communityPosts.map { it.city } + myBeenSpots.map { it.city })
-            .map { it.trim() }
+            .map { normalizeClinkCity(it) }
             .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
-        listOf("All Cities") + set
+        listOf("All Cities") + (CLINK_LAUNCH_CITIES + set).distinct()
     }
     var selectedCity by remember { mutableStateOf("All Cities") }
     val leaderboard = remember(communityPosts, myBeenSpots, selectedCity) {
@@ -669,7 +698,7 @@ fun CityLeaderboardList(
                             }
                         }
                         StatusPill(
-                            text = String.format(Locale.US, "%.1f", entry.averageScore),
+                            text = if (idx == 0) "Top Pick" else "${entry.reviewsCount} ${if (entry.reviewsCount == 1) "take" else "takes"}",
                             backgroundColor = tc.accentPrimary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         )

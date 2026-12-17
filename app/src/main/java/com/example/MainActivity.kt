@@ -359,6 +359,7 @@ private fun TroveAuthenticatedShell(
     val tasteSnackbar by tasteViewModel.snackbarMessage.collectAsStateWithLifecycle()
     val tasteQuotaBanner by tasteViewModel.quotaLimitBanner.collectAsStateWithLifecycle()
     val palateAiState by tasteViewModel.palateAiState.collectAsStateWithLifecycle()
+    val foodImportAiState by tasteViewModel.foodImportAiState.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableStateOf(TroveTab.HOME) }
     var targetCollectionId by remember { mutableStateOf<String?>(null) }
@@ -593,8 +594,27 @@ private fun TroveAuthenticatedShell(
                                                 currency = dashboardState.profile.currency
                                             )
                                         },
+                                        onGeneratePalateMatchesWithDiet = { diet ->
+                                            tasteViewModel.generateAiPalateMatches(
+                                                safeToSpend = dashboardState.safeToSpend.safeToSpend,
+                                                currency = dashboardState.profile.currency,
+                                                dietaryPreference = diet
+                                            )
+                                        },
                                         onLogDiningExpense = viewModel::addExpense,
                                         onRepositionSpot = tasteViewModel::repositionFoodSpot,
+                                        foodImportAiState = foodImportAiState,
+                                        onParseImportedFoodSpots = { rawText, platform, city, bmp ->
+                                            tasteViewModel.parseImportedFoodSpots(
+                                                rawInput = rawText,
+                                                sourcePlatform = platform,
+                                                defaultCity = city,
+                                                currency = dashboardState.profile.currency,
+                                                bitmap = bmp
+                                            )
+                                        },
+                                        onSaveImportedDrafts = tasteViewModel::saveImportedDrafts,
+                                        onClearFoodImportState = tasteViewModel::clearFoodImportState,
                                         groundedResearchState = groundedResearchState,
                                         onRunGroundedResearch = { q, mode, lat, lng ->
                                             viewModel.runGroundedResearch(

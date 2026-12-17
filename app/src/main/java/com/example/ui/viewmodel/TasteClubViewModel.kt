@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,12 +12,15 @@ import com.example.data.model.AiQuotaBucket
 import com.example.data.model.CityLeaderboardEntry
 import com.example.data.model.CommunityTastePost
 import com.example.data.model.CuratedFoodList
+import com.example.data.model.DietaryPreference
 import com.example.data.model.FollowedFoodie
 import com.example.data.model.FoodSpotRank
 import com.example.data.model.FoodVisitStatus
+import com.example.data.model.ImportedFoodSpotDraft
 import com.example.data.model.QuotaCheckResult
 import com.example.data.model.TasteComment
 import com.example.data.model.TastePersonalityProfile
+import com.example.data.model.TasteSentimentTier
 import com.example.data.repository.GeminiAiService
 import com.example.data.repository.SubscriptionRepository
 import com.example.data.repository.TasteRepository
@@ -64,6 +68,9 @@ class TasteClubViewModel(
 
     private val _palateAiState = MutableStateFlow<AiTaskState<List<AiPalateSuggestion>>>(AiTaskState.Idle)
     val palateAiState: StateFlow<AiTaskState<List<AiPalateSuggestion>>> = _palateAiState.asStateFlow()
+
+    private val _foodImportAiState = MutableStateFlow<AiTaskState<List<ImportedFoodSpotDraft>>>(AiTaskState.Idle)
+    val foodImportAiState: StateFlow<AiTaskState<List<ImportedFoodSpotDraft>>> = _foodImportAiState.asStateFlow()
 
     private fun <T> Flow<T>.safeTasteStream(defaultValue: T, label: String): Flow<T> =
         this.catch { error ->
@@ -198,7 +205,7 @@ class TasteClubViewModel(
                 loserComparisons = loser.comparisonsCount + 1
             ).fold(
                 onSuccess = {
-                    _snackbarMessage.value = "${winner.restaurantName} moved to $newWinnerScore/10!"
+                    _snackbarMessage.value = "${winner.restaurantName} moved up your rank!"
                 },
                 onFailure = { err ->
                     _snackbarMessage.value = err.localizedMessage ?: "Could not update ranking."
@@ -317,7 +324,7 @@ class TasteClubViewModel(
                 visitStatus = FoodVisitStatus.WANT_TO_TRY.key,
                 rankScore = 0.0,
                 signatureDishes = entry.topDishes,
-                unfilteredNote = "Top-ranked in ${entry.city} (${entry.averageScore}/10 across ${entry.reviewsCount} takes).",
+                unfilteredNote = "Top-ranked in ${entry.city} across ${entry.reviewsCount} unfiltered takes.",
                 estimatedCostForTwo = entry.averageCostForTwo,
                 latitude = lat,
                 longitude = lng,
@@ -371,7 +378,11 @@ class TasteClubViewModel(
         }
     }
 
-    fun generateAiPalateMatches(safeToSpend: Double, currency: String) {
+    fun generateAiPalateMatches(
+        safeToSpend: Double,
+        currency: String,
+        dietaryPreference: DietaryPreference = DietaryPreference.NOTHING_OFF_LIMITS
+    ) {
         val ranked = uiState.value.beenSpots
         viewModelScope.launch {
             val quotaCheck = subscriptionRepository.checkAndConsumeQuota(AiQuotaBucket.QUERY)
@@ -384,7 +395,8 @@ class TasteClubViewModel(
             aiService.generatePalateSuggestions(
                 rankedSpots = ranked,
                 safeToSpend = safeToSpend,
-                currency = currency
+                currency = currency,
+                dietaryPreference = dietaryPreference
             ).fold(
                 onSuccess = { _palateAiState.value = AiTaskState.Success(it) },
                 onFailure = { err ->
@@ -393,6 +405,90 @@ class TasteClubViewModel(
                     )
                 }
             )
+        }
+    }
+
+    fun parseImportedFoodSpots(
+        rawInput: String,
+        sourcePlatform: String,
+        defaultCity: String,
+        currency: String,
+        bitmap: Bitmap? = null
+    ) {
+        viewModelScope.launch {
+            val quotaCheck = subscriptionRepository.checkAndConsumeQuota(AiQuotaBucket.IMPORT)
+            val blockedReason = (quotaCheck.getOrNull() as? QuotaCheckResult.Blocked)?.reason
+            if (blockedReason != null) {
+                _quotaLimitBanner.value = blockedReason
+                return@launch
+            }
+            _foodImportAiState.value = AiTaskState.Loading
+            aiService.parseImportedFoodSpots(
+                rawInput = rawInput,
+                sourcePlatform = sourcePlatform,
+                defaultCity = defaultCity,
+                currency = currency,
+                bitmap = bitmap
+            ).fold(
+                onSuccess = { _foodImportAiState.value = AiTaskState.Success(it) },
+                onFailure = { err ->
+                    _foodImportAiState.value = AiTaskState.Error(
+                        err.localizedMessage ?: "Could not extract places."
+                    )
+                }
+            )
+        }
+    }
+
+    fun clearFoodImportState() {
+        _foodImportAiState.value = AiTaskState.Idle
+    }
+
+    fun saveImportedDrafts(
+        drafts: List<ImportedFoodSpotDraft>,
+        asBeen: Boolean,
+        targetListTitle: String? = null
+    ) {
+        if (drafts.isEmpty()) return
+        viewModelScope.launch {
+            val savedIds = mutableListOf<String>()
+            drafts.forEach { draft ->
+                val (lat, lng) = FoodSpotGeocoder.resolveCoordinates(
+                    context = appContext,
+                    restaurantName = draft.restaurantName,
+                    neighborhood = draft.neighborhood,
+                    city = draft.city
+                )
+                val spot = FoodSpotRank(
+                    restaurantName = draft.restaurantName,
+                    city = draft.city,
+                    neighborhood = draft.neighborhood,
+                    cuisine = draft.cuisine,
+                    visitStatus = if (asBeen) FoodVisitStatus.BEEN.key else FoodVisitStatus.WANT_TO_TRY.key,
+                    sentimentTier = TasteSentimentTier.LOVED.key,
+                    rankScore = if (asBeen) TasteSentimentTier.LOVED.defaultScore else 0.0,
+                    signatureDishes = draft.signatureDishes,
+                    unfilteredNote = draft.note,
+                    estimatedCostForTwo = draft.estimatedCostForTwo,
+                    latitude = lat,
+                    longitude = lng
+                )
+                tasteRepository.addFoodSpot(spot).onSuccess { newId ->
+                    if (newId.isNotBlank()) savedIds.add(newId)
+                }
+            }
+            if (!targetListTitle.isNullOrBlank() && savedIds.isNotEmpty()) {
+                tasteRepository.createFoodList(
+                    CuratedFoodList(
+                        title = targetListTitle,
+                        city = drafts.first().city,
+                        description = "Imported from ${drafts.first().sourcePlatform}",
+                        spotIds = savedIds
+                    )
+                )
+            }
+            _snackbarMessage.value = "Imported ${savedIds.size} ${if (savedIds.size == 1) "place" else "places"}!"
+            _foodImportAiState.value = AiTaskState.Idle
         }
     }
 }

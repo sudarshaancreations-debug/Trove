@@ -63,31 +63,55 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import android.graphics.Bitmap
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PersonAdd
+import com.example.core.FoodSpotGeocoder
 import com.example.core.TasteShareCard
+import com.example.core.TasteShareTarget
+import com.example.core.TrovePreferences
 import com.example.data.domain.FinancialEngine
+import com.example.data.domain.TasteRankEngine
 import com.example.data.model.AiPalateSuggestion
+import com.example.data.model.CLINK_LAUNCH_CITIES
+import com.example.data.model.CLINK_NEIGHBORHOOD_ANCHORS
 import com.example.data.model.CityLeaderboardEntry
+import com.example.data.model.CompanionProgressEngine
 import com.example.data.model.CommunityTastePost
 import com.example.data.model.CuratedFoodList
+import com.example.data.model.DietaryPreference
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseRecord
+import com.example.data.model.FOLLOWABLE_DISH_CATEGORIES
 import com.example.data.model.FoodSpotRank
 import com.example.data.model.FoodVisitStatus
 import com.example.data.model.GroundedResearchMode
 import com.example.data.model.GroundedResearchState
+import com.example.data.model.ImportedFoodSpotDraft
+import com.example.data.model.PopularSpotCatalogItem
+import com.example.data.model.SavedImportChannel
 import com.example.data.model.TasteComment
 import com.example.data.model.TasteSentimentTier
+import com.example.data.model.TasteUnlockProgress
+import com.example.data.model.matchesCityFilter
+import com.example.data.model.matchesDietaryPreference
+import com.example.data.model.matchesDishCategory
+import com.example.data.model.normalizeClinkCity
+import com.example.ui.components.CompanionStreakCompactPill
 import com.example.ui.components.EditorialSegmentedPill
 import com.example.ui.components.ElectricLemonButton
 import com.example.ui.components.GroundedResearchCard
 import com.example.ui.components.PorcelainCard
+import com.example.ui.components.WeeklyLeaderboardDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.openGoogleMapsSearch
 import com.example.ui.theme.LocalTroveColors
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.TasteClubUiState
 import kotlinx.coroutines.flow.Flow
-import java.util.Locale
 
 @Composable
 fun TasteClubScreen(
@@ -113,8 +137,13 @@ fun TasteClubScreen(
     onDeleteComment: (String, String) -> Unit,
     onDeleteOwnCommunityPost: (String) -> Unit,
     onGeneratePalateMatches: () -> Unit,
+    onGeneratePalateMatchesWithDiet: ((DietaryPreference) -> Unit)? = null,
     onLogDiningExpense: (ExpenseRecord) -> Unit,
     onRepositionSpot: (String, Double, Double) -> Unit,
+    foodImportAiState: AiTaskState<List<ImportedFoodSpotDraft>> = AiTaskState.Idle,
+    onParseImportedFoodSpots: (rawInput: String, sourcePlatform: String, defaultCity: String, bitmap: Bitmap?) -> Unit = { _, _, _, _ -> },
+    onSaveImportedDrafts: (drafts: List<ImportedFoodSpotDraft>, asBeen: Boolean, targetListTitle: String?) -> Unit = { _, _, _ -> },
+    onClearFoodImportState: () -> Unit = {},
     groundedResearchState: GroundedResearchState = GroundedResearchState.Idle,
     onRunGroundedResearch: (String, GroundedResearchMode, Double?, Double?) -> Unit = { _, _, _, _ -> },
     onClearGroundedResearch: () -> Unit = {}
@@ -126,7 +155,37 @@ fun TasteClubScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showWantToTry by remember { mutableStateOf(false) }
+    var profilePrefs by remember(authorDisplayName) {
+        mutableStateOf(TrovePreferences.getTasteProfilePrefs(context, authorDisplayName))
+    }
     var selectedCityFilter by remember { mutableStateOf("All Cities") }
+    var selectedDishFilter by remember { mutableStateOf("All Dishes") }
+    var followedDishCategories by remember {
+        mutableStateOf(TrovePreferences.getFollowedDishCategories(context))
+    }
+    var anchorCoords by remember(profilePrefs.selectedNeighborhood, profilePrefs.selectedCity) {
+        val matched = CLINK_NEIGHBORHOOD_ANCHORS.firstOrNull {
+            it.name.equals(profilePrefs.selectedNeighborhood, ignoreCase = true)
+        }
+        val coords = if (matched != null) {
+            matched.latitude to matched.longitude
+        } else {
+            FoodSpotGeocoder.cityCenterFor(profilePrefs.selectedCity)
+        }
+        mutableStateOf(coords)
+    }
+
+    var showQuickLogDialog by remember { mutableStateOf(false) }
+    var showChangeLocationDialog by remember { mutableStateOf(false) }
+    var importerChannel by remember { mutableStateOf<SavedImportChannel?>(null) }
+    var showWeeklyDigestDialog by remember { mutableStateOf(false) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showShareQrDialog by remember { mutableStateOf(false) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showFindFriendsDialog by remember { mutableStateOf(false) }
+    var showSettingsTrustDialog by remember { mutableStateOf(false) }
+    var showClubLeaderboardDialog by remember { mutableStateOf(false) }
+    val companionStreak = remember { TrovePreferences.getCompanionStreakState(context) }
 
     var showLogDialog by remember { mutableStateOf(false) }
     var showMapsResearchDialog by remember { mutableStateOf(false) }
@@ -138,16 +197,103 @@ fun TasteClubScreen(
     var viewingFoodie by remember { mutableStateOf<Pair<String, String>?>(null) }
     var commentingPost by remember { mutableStateOf<CommunityTastePost?>(null) }
 
-    val defaultCity = remember(state.allSpots) {
-        state.allSpots.firstOrNull()?.city?.ifBlank { "Bengaluru" } ?: "Bengaluru"
+    // Pending share payload for 1-tap WhatsApp / Instagram Stories sheet
+    var sharingSpot by remember { mutableStateOf<Pair<FoodSpotRank, Int?>?>(null) }
+    var sharingList by remember { mutableStateOf<Pair<CuratedFoodList, List<FoodSpotRank>>?>(null) }
+    var sharingPersonality by remember { mutableStateOf(false) }
+
+    fun updateProfilePrefs(updated: com.example.data.model.TasteUserProfilePrefs) {
+        profilePrefs = updated
+        TrovePreferences.saveTasteProfilePrefs(context, updated)
     }
 
-    val cities = remember(state.allSpots) {
-        listOf("All Cities") + state.allSpots
-            .map { it.city.trim() }
+    val onToggleFollowDish: (String) -> Unit = { categoryKey ->
+        val next = if (categoryKey in followedDishCategories) {
+            followedDishCategories - categoryKey
+        } else {
+            followedDishCategories + categoryKey
+        }
+        followedDishCategories = next
+        TrovePreferences.setFollowedDishCategories(context, next)
+    }
+
+    val defaultCity = remember(state.allSpots, selectedCityFilter, profilePrefs.selectedCity) {
+        if (selectedCityFilter != "All Cities") selectedCityFilter
+        else profilePrefs.selectedCity.ifBlank {
+            state.allSpots.firstOrNull()?.city?.let { normalizeClinkCity(it) }?.ifBlank { "Bangalore" } ?: "Bangalore"
+        }
+    }
+
+    val cities = remember(state.allSpots, state.communityFeed) {
+        val dynamicCities = (state.allSpots.map { it.city } + state.communityFeed.map { it.city })
+            .map { normalizeClinkCity(it) }
             .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
+        listOf("All Cities") + (CLINK_LAUNCH_CITIES + dynamicCities).distinct()
+    }
+
+    val unlockProgress = remember(state.beenSpots, profilePrefs.invitesSentCount) {
+        TasteRankEngine.computeUnlockProgress(state.beenSpots, profilePrefs.invitesSentCount)
+    }
+    val tasteTwins = remember(state.beenSpots, state.communityFeed, currentUserId, profilePrefs.blockedUsers) {
+        TasteRankEngine.computeTasteTwins(
+            myBeenSpots = state.beenSpots,
+            communityPosts = state.communityFeed,
+            currentUserId = currentUserId,
+            blockedUserIds = profilePrefs.blockedUsers.keys
+        )
+    }
+    val weeklyDigest = remember(selectedCityFilter, profilePrefs.selectedCity, profilePrefs.selectedNeighborhood, state.communityFeed, state.beenSpots) {
+        TasteRankEngine.buildWeeklyCityDigest(
+            selectedCity = if (selectedCityFilter == "All Cities") profilePrefs.selectedCity else selectedCityFilter,
+            selectedNeighborhood = profilePrefs.selectedNeighborhood,
+            communityPosts = state.communityFeed,
+            myBeenSpots = state.beenSpots
+        )
+    }
+    val notifications = remember(state.beenSpots, state.communityFeed, currentUserId, profilePrefs.blockedUsers) {
+        TasteRankEngine.buildNotifications(
+            myBeenSpots = state.beenSpots,
+            communityPosts = state.communityFeed,
+            currentUserId = currentUserId,
+            blockedUserIds = profilePrefs.blockedUsers.keys
+        )
+    }
+
+    val onBookmarkPopularItem: (PopularSpotCatalogItem) -> Unit = { item ->
+        onSaveFoodSpot(
+            FoodSpotRank(
+                restaurantName = item.restaurantName,
+                city = item.city,
+                neighborhood = item.neighborhood,
+                cuisine = item.cuisine,
+                visitStatus = FoodVisitStatus.WANT_TO_TRY.key,
+                rankScore = 0.0,
+                signatureDishes = listOf(item.iconicDish),
+                unfilteredNote = "Popular around ${item.neighborhood} (${item.savedByCount} members saved)",
+                estimatedCostForTwo = item.estimatedCostForTwo,
+                latitude = item.latitude,
+                longitude = item.longitude
+            ),
+            authorDisplayName,
+            false
+        )
+    }
+
+    val onQuickRankPopularItem: (PopularSpotCatalogItem) -> Unit = { item ->
+        editingSpot = FoodSpotRank(
+            restaurantName = item.restaurantName,
+            city = item.city,
+            neighborhood = item.neighborhood,
+            cuisine = item.cuisine,
+            visitStatus = FoodVisitStatus.BEEN.key,
+            signatureDishes = listOf(item.iconicDish),
+            estimatedCostForTwo = item.estimatedCostForTwo,
+            latitude = item.latitude,
+            longitude = item.longitude
+        )
+        promoteToBeen = true
+        showQuickLogDialog = false
+        showLogDialog = true
     }
 
     Column(
@@ -157,7 +303,7 @@ fun TasteClubScreen(
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Editorial Top Header
+        // Editorial Top Header with Neighborhood Picker, Notifications, Find Friends, Import, and Quick `+`
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +313,7 @@ fun TasteClubScreen(
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(tc.surface)
                         .testTag("taste_back_button")
@@ -178,76 +324,120 @@ fun TasteClubScreen(
                         tint = tc.inkPrimary
                     )
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Column {
-                    Text(
-                        text = "Taste Club",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = tc.inkPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Rank, Don't Rate · Unfiltered",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tc.inkMuted
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (state.beenSpots.size >= 2) {
-                    IconButton(
-                        onClick = { showBattleDialog = true },
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Taste Club",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tc.inkPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        CompanionStreakCompactPill(
+                            streak = companionStreak,
+                            onClick = { showClubLeaderboardDialog = true }
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(tc.accentSoft)
-                            .testTag("taste_battle_button")
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showChangeLocationDialog = true }
+                            .testTag("taste_header_location_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.CompareArrows,
-                            contentDescription = "Start This or That Battle",
-                            tint = tc.accentPrimary
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = "Change neighborhood",
+                            tint = tc.accentPrimary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "${profilePrefs.selectedNeighborhood} · ${profilePrefs.selectedCity}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tc.accentPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = tc.accentPrimary,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = { showMapsResearchDialog = true },
+                    onClick = { showNotificationsDialog = true },
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(tc.accentSoft)
-                        .testTag("taste_maps_research_button")
+                        .background(tc.surface)
+                        .testTag("taste_notifications_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.TravelExplore,
-                        contentDescription = "Ask Google Maps & Search live",
-                        tint = tc.accentPrimary
+                        imageVector = Icons.Filled.Notifications,
+                        contentDescription = "Notifications",
+                        tint = tc.inkPrimary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
-                Spacer(Modifier.width(6.dp))
+                IconButton(
+                    onClick = { showFindFriendsDialog = true },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(tc.surface)
+                        .testTag("taste_find_friends_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PersonAdd,
+                        contentDescription = "Find & invite friends",
+                        tint = tc.inkPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { importerChannel = SavedImportChannel.SWIGGY },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(tc.accentSoft)
+                        .testTag("taste_import_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = "Import from Swiggy, Zomato, Toing, Ownly, Maps, or Insta",
+                        tint = tc.accentPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
                 Surface(
                     color = tc.lemon,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .clickable {
-                            editingSpot = null
-                            promoteToBeen = false
-                            showLogDialog = true
-                        }
+                        .clickable { showQuickLogDialog = true }
                         .testTag("taste_log_spot_button")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "Log Food Spot",
+                            contentDescription = "Quick Log Food Spot",
                             tint = tc.lemonInk,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
                             text = "Spot",
                             style = MaterialTheme.typography.labelLarge,
@@ -270,19 +460,28 @@ fun TasteClubScreen(
                 RankingsTabContent(
                     beenSpots = state.beenSpots,
                     wantToTrySpots = state.wantToTrySpots,
+                    allSpots = state.allSpots,
                     showWantToTry = showWantToTry,
                     onToggleWantToTry = { showWantToTry = it },
                     cities = cities,
                     selectedCity = selectedCityFilter,
                     onSelectCity = { selectedCityFilter = it },
+                    selectedNeighborhood = profilePrefs.selectedNeighborhood,
+                    anchorLat = anchorCoords.first,
+                    anchorLng = anchorCoords.second,
+                    dietaryPreference = profilePrefs.dietaryPreference,
+                    onSelectDietary = { pref -> updateProfilePrefs(profilePrefs.copy(dietaryPreference = pref)) },
+                    unlockProgress = unlockProgress,
+                    selectedDishFilter = selectedDishFilter,
+                    onSelectDishFilter = { selectedDishFilter = it },
+                    followedDishCategories = followedDishCategories,
                     safeToSpend = safeToSpend,
                     currency = currency,
+                    onOpenImporter = { channel -> importerChannel = channel },
+                    onQuickRankPopular = onQuickRankPopularItem,
+                    onBookmarkPopular = onBookmarkPopularItem,
                     onStartBattle = { showBattleDialog = true },
-                    onAddSpot = {
-                        editingSpot = null
-                        promoteToBeen = false
-                        showLogDialog = true
-                    },
+                    onAddSpot = { showQuickLogDialog = true },
                     onEditSpot = { spot ->
                         editingSpot = spot
                         promoteToBeen = false
@@ -294,7 +493,7 @@ fun TasteClubScreen(
                         showLogDialog = true
                     },
                     onShareSpot = { spot, rank ->
-                        TasteShareCard.shareSpotCard(context, spot, rank, currency)
+                        sharingSpot = spot to rank
                     },
                     onLogExpense = { spot ->
                         val amount = spot.estimatedCostForTwo.coerceAtLeast(100.0)
@@ -329,11 +528,7 @@ fun TasteClubScreen(
                     selectedCity = selectedCityFilter,
                     onSelectCity = { selectedCityFilter = it },
                     currency = currency,
-                    onAddSpot = {
-                        editingSpot = null
-                        promoteToBeen = false
-                        showLogDialog = true
-                    },
+                    onAddSpot = { showQuickLogDialog = true },
                     onMarkBeenAndRank = { spot ->
                         editingSpot = spot
                         promoteToBeen = true
@@ -353,7 +548,7 @@ fun TasteClubScreen(
                     onCreateNewList = { showCreateListDialog = true },
                     onManageSpots = { list -> managingListId = list.id },
                     onShareList = { list, spots ->
-                        TasteShareCard.shareListCard(context, list, spots, currency)
+                        sharingList = list to spots
                     },
                     onDeleteList = onDeleteFoodList
                 )
@@ -365,7 +560,29 @@ fun TasteClubScreen(
                     myBeenSpots = state.beenSpots,
                     currentUserId = currentUserId,
                     followedUids = state.followedUids,
+                    blockedUids = profilePrefs.blockedUsers.keys,
+                    followedDishCategories = followedDishCategories,
+                    dietaryPreference = profilePrefs.dietaryPreference,
+                    weeklyDigest = weeklyDigest,
+                    tasteTwins = tasteTwins,
+                    unlockProgress = unlockProgress,
+                    cities = cities,
+                    selectedCity = selectedCityFilter,
+                    onSelectCity = { selectedCityFilter = it },
                     currency = currency,
+                    onReadWeeklyDigest = { showWeeklyDigestDialog = true },
+                    onOpenInviteFriends = { showFindFriendsDialog = true },
+                    onToggleFollowDish = onToggleFollowDish,
+                    onDiscoverDishNearMe = { dishCategory, city ->
+                        val targetCity = if (city == "All Cities") "Bangalore and Hyderabad" else city
+                        showMapsResearchDialog = true
+                        onRunGroundedResearch(
+                            "Best authentic $dishCategory spots in $targetCity right now (${profilePrefs.dietaryPreference.label}) — trusted local favorites and signature dishes to order, no tourist traps",
+                            GroundedResearchMode.GOOGLE_MAPS,
+                            anchorCoords.first,
+                            anchorCoords.second
+                        )
+                    },
                     onToggleClink = onToggleClink,
                     onToggleFollow = onToggleFollowAuthor,
                     onBookmarkToWantToTry = onBookmarkFeedPost,
@@ -373,21 +590,32 @@ fun TasteClubScreen(
                     onOpenFoodieProfile = { uid, name -> viewingFoodie = uid to name },
                     onOpenComments = { post -> commentingPost = post },
                     onDeleteOwnPost = onDeleteOwnCommunityPost,
-                    onOpenLogSpot = {
-                        editingSpot = null
-                        promoteToBeen = false
-                        showLogDialog = true
-                    }
+                    onOpenLogSpot = { showQuickLogDialog = true }
                 )
             }
 
             4 -> {
                 TastePersonalityTab(
+                    displayName = authorDisplayName,
+                    profilePrefs = profilePrefs,
+                    unlockProgress = unlockProgress,
+                    followersCount = (state.communityFeed.sumOf { it.clinkCount } / 2).coerceAtLeast(state.followedUids.size),
+                    followingCount = state.followedUids.size,
                     personality = state.personality,
+                    followedDishCategories = followedDishCategories,
+                    onEditProfile = { showEditProfileDialog = true },
+                    onShareQr = { showShareQrDialog = true },
+                    onOpenSettings = { showSettingsTrustDialog = true },
+                    onSelectDietary = { pref -> updateProfilePrefs(profilePrefs.copy(dietaryPreference = pref)) },
+                    onToggleFollowDish = onToggleFollowDish,
+                    onSharePersonality = { sharingPersonality = true },
                     safeToSpend = safeToSpend,
                     currency = currency,
                     palateAiState = palateAiState,
-                    onGeneratePalateMatches = onGeneratePalateMatches,
+                    onGeneratePalateMatches = {
+                        onGeneratePalateMatchesWithDiet?.invoke(profilePrefs.dietaryPreference)
+                            ?: onGeneratePalateMatches()
+                    },
                     onSaveSuggestionToWantToTry = { suggestion ->
                         onSaveFoodSpot(
                             FoodSpotRank(
@@ -490,7 +718,177 @@ fun TasteClubScreen(
             onToggleFollow = onToggleFollowAuthor,
             onBookmarkPost = onBookmarkFeedPost,
             onToggleClink = onToggleClink,
+            onBlockUser = { uid, name ->
+                updateProfilePrefs(profilePrefs.copy(blockedUsers = profilePrefs.blockedUsers + (uid to name)))
+            },
             onDismiss = { viewingFoodie = null }
+        )
+    }
+
+    if (showQuickLogDialog) {
+        QuickLogPopularDialog(
+            selectedCity = if (selectedCityFilter == "All Cities") profilePrefs.selectedCity else selectedCityFilter,
+            selectedNeighborhood = profilePrefs.selectedNeighborhood,
+            anchorLat = anchorCoords.first,
+            anchorLng = anchorCoords.second,
+            dietaryPreference = profilePrefs.dietaryPreference,
+            existingSpots = state.allSpots,
+            onOpenChangeLocation = { showChangeLocationDialog = true },
+            onBookmarkPopular = onBookmarkPopularItem,
+            onQuickRankPopular = onQuickRankPopularItem,
+            onLogCustomSpot = { prefillName ->
+                editingSpot = if (prefillName.isNotBlank()) {
+                    FoodSpotRank(
+                        restaurantName = prefillName,
+                        city = defaultCity,
+                        neighborhood = profilePrefs.selectedNeighborhood
+                    )
+                } else null
+                promoteToBeen = false
+                showQuickLogDialog = false
+                showLogDialog = true
+            },
+            onDismiss = { showQuickLogDialog = false }
+        )
+    }
+
+    if (showChangeLocationDialog) {
+        ChangeLocationDialog(
+            currentCity = profilePrefs.selectedCity,
+            currentNeighborhood = profilePrefs.selectedNeighborhood,
+            allSpots = state.allSpots,
+            onSelectLocation = { city, area, lat, lng ->
+                anchorCoords = lat to lng
+                selectedCityFilter = city
+                updateProfilePrefs(
+                    profilePrefs.copy(
+                        selectedCity = city,
+                        selectedNeighborhood = area
+                    )
+                )
+            },
+            onDismiss = { showChangeLocationDialog = false }
+        )
+    }
+
+    val activeImportChannel = importerChannel
+    if (activeImportChannel != null) {
+        SaveFromImporterDialog(
+            initialChannel = activeImportChannel,
+            defaultCity = defaultCity,
+            currency = currency,
+            importAiState = foodImportAiState,
+            onExtractWithAi = { rawText, platform, bmp ->
+                onParseImportedFoodSpots(rawText, platform, defaultCity, bmp)
+            },
+            onSaveSelected = { drafts, asBeen, listTitle ->
+                onSaveImportedDrafts(drafts, asBeen, listTitle)
+            },
+            onClearImportState = onClearFoodImportState,
+            onDismiss = { importerChannel = null }
+        )
+    }
+
+    if (showWeeklyDigestDialog) {
+        WeeklyDigestDetailDialog(
+            digest = weeklyDigest,
+            onQuickLog = { showQuickLogDialog = true },
+            onDismiss = { showWeeklyDigestDialog = false }
+        )
+    }
+
+    if (showEditProfileDialog) {
+        EditTasteProfileDialog(
+            initial = profilePrefs,
+            onSave = { updated -> updateProfilePrefs(updated) },
+            onDismiss = { showEditProfileDialog = false }
+        )
+    }
+
+    if (showShareQrDialog) {
+        ShareProfileQrDialog(
+            displayName = authorDisplayName,
+            profilePrefs = profilePrefs,
+            rankedCount = state.beenSpots.size,
+            onInviteShared = {
+                updateProfilePrefs(profilePrefs.copy(invitesSentCount = profilePrefs.invitesSentCount + 1))
+            },
+            onDismiss = { showShareQrDialog = false }
+        )
+    }
+
+    if (showNotificationsDialog) {
+        TasteNotificationsDialog(
+            notifications = notifications,
+            suggestedTwins = tasteTwins,
+            followedUids = state.followedUids,
+            onToggleFollow = onToggleFollowAuthor,
+            onOpenFoodieProfile = { uid, name -> viewingFoodie = uid to name },
+            onRankPlace = { showQuickLogDialog = true },
+            onDismiss = { showNotificationsDialog = false }
+        )
+    }
+
+    if (showFindFriendsDialog) {
+        FindFriendsInviteDialog(
+            twins = tasteTwins,
+            followedUids = state.followedUids,
+            handle = profilePrefs.handle,
+            city = profilePrefs.selectedCity,
+            onToggleFollow = onToggleFollowAuthor,
+            onOpenFoodieProfile = { uid, name -> viewingFoodie = uid to name },
+            onInviteShared = {
+                updateProfilePrefs(profilePrefs.copy(invitesSentCount = profilePrefs.invitesSentCount + 1))
+            },
+            onDismiss = { showFindFriendsDialog = false }
+        )
+    }
+
+    if (showSettingsTrustDialog) {
+        TasteSettingsAndTrustDialog(
+            displayName = authorDisplayName,
+            profilePrefs = profilePrefs,
+            wantToGoCount = state.wantToTrySpots.size,
+            onEditProfile = { showEditProfileDialog = true },
+            onOpenWantToGo = {
+                selectedTab = 0
+                showWantToTry = true
+            },
+            onTogglePrivateAccount = { isPriv ->
+                updateProfilePrefs(profilePrefs.copy(isPrivateAccount = isPriv))
+            },
+            onUnblockUser = { uid ->
+                updateProfilePrefs(profilePrefs.copy(blockedUsers = profilePrefs.blockedUsers - uid))
+            },
+            onDismiss = { showSettingsTrustDialog = false }
+        )
+    }
+
+    if (showClubLeaderboardDialog) {
+        val tasteXp = (companionStreak.currentStreakDays * 25) +
+            (state.beenSpots.size * 35) +
+            companionStreak.bonusXp
+        val clubEntries = remember(
+            authorDisplayName,
+            profilePrefs.handle,
+            profilePrefs.selectedCity,
+            tasteXp,
+            companionStreak,
+            state.beenSpots.size
+        ) {
+            CompanionProgressEngine.buildLeaderboard(
+                currentUserName = authorDisplayName,
+                currentUserHandle = profilePrefs.handle,
+                currentCity = profilePrefs.selectedCity,
+                userXp = tasteXp,
+                userStreak = companionStreak.currentStreakDays,
+                userSpots = state.beenSpots.size,
+                userPreset = companionStreak.preset
+            )
+        }
+        WeeklyLeaderboardDialog(
+            entries = clubEntries,
+            onDismiss = { showClubLeaderboardDialog = false }
         )
     }
 
@@ -509,6 +907,51 @@ fun TasteClubScreen(
             onDismiss = { commentingPost = null }
         )
     }
+    val activeShareSpot = sharingSpot
+    if (activeShareSpot != null) {
+        val (spot, rank) = activeShareSpot
+        ShareTasteTargetDialog(
+            title = "Share Unfiltered Take",
+            subtitle = "${spot.restaurantName} · ${TasteSentimentTier.fromKey(spot.sentimentTier).label}",
+            onSelectTarget = { target ->
+                TasteShareCard.shareSpotCard(context, spot, rank, currency, target)
+                sharingSpot = null
+            },
+            onDismiss = { sharingSpot = null }
+        )
+    }
+
+    val activeShareList = sharingList
+    if (activeShareList != null) {
+        val (list, spots) = activeShareList
+        ShareTasteTargetDialog(
+            title = "Share Restaurant List",
+            subtitle = "${list.title} · ${spots.size} ${if (spots.size == 1) "spot" else "spots"}",
+            onSelectTarget = { target ->
+                TasteShareCard.shareListCard(context, list, spots, currency, target)
+                sharingList = null
+            },
+            onDismiss = { sharingList = null }
+        )
+    }
+
+    if (sharingPersonality) {
+        ShareTasteTargetDialog(
+            title = "Share Food Personality",
+            subtitle = state.personality.archetypeTitle,
+            onSelectTarget = { target ->
+                TasteShareCard.sharePersonalityCard(
+                    context = context,
+                    authorName = authorDisplayName,
+                    personality = state.personality,
+                    followedDishes = followedDishCategories,
+                    target = target
+                )
+                sharingPersonality = false
+            },
+            onDismiss = { sharingPersonality = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -516,13 +959,26 @@ fun TasteClubScreen(
 private fun RankingsTabContent(
     beenSpots: List<FoodSpotRank>,
     wantToTrySpots: List<FoodSpotRank>,
+    allSpots: List<FoodSpotRank>,
     showWantToTry: Boolean,
     onToggleWantToTry: (Boolean) -> Unit,
     cities: List<String>,
     selectedCity: String,
     onSelectCity: (String) -> Unit,
+    selectedNeighborhood: String,
+    anchorLat: Double,
+    anchorLng: Double,
+    dietaryPreference: DietaryPreference,
+    onSelectDietary: (DietaryPreference) -> Unit,
+    unlockProgress: TasteUnlockProgress,
+    selectedDishFilter: String,
+    onSelectDishFilter: (String) -> Unit,
+    followedDishCategories: Set<String>,
     safeToSpend: Double,
     currency: String,
+    onOpenImporter: (SavedImportChannel) -> Unit,
+    onQuickRankPopular: (PopularSpotCatalogItem) -> Unit,
+    onBookmarkPopular: (PopularSpotCatalogItem) -> Unit,
     onStartBattle: () -> Unit,
     onAddSpot: () -> Unit,
     onEditSpot: (FoodSpotRank) -> Unit,
@@ -534,9 +990,25 @@ private fun RankingsTabContent(
     val context = LocalContext.current
     val tc = LocalTroveColors.current
     val baseList = if (showWantToTry) wantToTrySpots else beenSpots
-    val filtered = remember(baseList, selectedCity) {
-        if (selectedCity == "All Cities") baseList
-        else baseList.filter { it.city.equals(selectedCity, ignoreCase = true) }
+    val filtered = remember(baseList, selectedCity, selectedDishFilter, dietaryPreference) {
+        baseList.filter { spot ->
+            val cityOk = matchesCityFilter(spot.city, selectedCity)
+            val dietOk = matchesDietaryPreference(
+                pref = dietaryPreference,
+                cuisine = spot.cuisine,
+                dishes = spot.signatureDishes,
+                restaurantName = spot.restaurantName,
+                note = spot.unfilteredNote
+            )
+            val dishOk = selectedDishFilter == "All Dishes" || matchesDishCategory(
+                categoryKey = selectedDishFilter,
+                cuisine = spot.cuisine,
+                dishes = spot.signatureDishes,
+                restaurantName = spot.restaurantName,
+                note = spot.unfilteredNote
+            )
+            cityOk && dietOk && dishOk
+        }
     }
 
     LazyColumn(
@@ -589,30 +1061,102 @@ private fun RankingsTabContent(
             }
         }
 
-        // City filter chips
-        if (cities.size > 2) {
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(cities) { city ->
-                        val active = city == selectedCity
-                        Surface(
-                            color = if (active) tc.accentSoft else tc.surface,
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, if (active) tc.accentPrimary else tc.border),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onSelectCity(city) }
-                        ) {
-                            Text(
-                                text = city,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) tc.accentPrimary else tc.inkMuted,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
+        // City filter chips (Bangalore, Hyderabad & more)
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(cities) { city ->
+                    val active = city == selectedCity
+                    Surface(
+                        color = if (active) tc.accentSoft else tc.surface,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, if (active) tc.accentPrimary else tc.border),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelectCity(city) }
+                    ) {
+                        Text(
+                            text = city,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) tc.accentPrimary else tc.inkMuted,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
                     }
                 }
+            }
+        }
+
+        // Dish category filter chips (followed dishes first)
+        item {
+            val orderedDishes = remember(followedDishCategories) {
+                val all = FOLLOWABLE_DISH_CATEGORIES.map { it.key }
+                listOf("All Dishes") + all.sortedByDescending { it in followedDishCategories }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(orderedDishes) { dishCat ->
+                    val active = dishCat == selectedDishFilter
+                    val isFollowed = dishCat in followedDishCategories
+                    Surface(
+                        color = if (active) tc.lemon else tc.surface,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                active -> tc.lemon
+                                isFollowed -> tc.accentPrimary.copy(alpha = 0.45f)
+                                else -> tc.border
+                            }
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelectDishFilter(dishCat) }
+                    ) {
+                        Text(
+                            text = if (isFollowed && dishCat != "All Dishes") "$dishCat ★" else dishCat,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) tc.lemonInk else tc.inkPrimary,
+                            fontWeight = if (active || isFollowed) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Dietary Preference quick filter strip
+        item {
+            DietaryPreferenceStrip(
+                selected = dietaryPreference,
+                onSelect = onSelectDietary
+            )
+        }
+
+        // Quick Multi-Channel Import Cards (Swiggy, Zomato, Toing, Ownly, Instagram Reels, Maps/WhatsApp)
+        item {
+            QuickImportOnboardingStrip(onOpenImporter = onOpenImporter)
+        }
+
+        // City Classics quick-rank checklist on Been tab; Most Saved Near You on Saved/Want-to-Try tab
+        if (!showWantToTry) {
+            item {
+                CityClassicsStarterCard(
+                    selectedCity = selectedCity,
+                    dietaryPreference = dietaryPreference,
+                    existingSpots = allSpots,
+                    onQuickLogClassic = onQuickRankPopular
+                )
+            }
+        } else {
+            item {
+                MostSavedNearYouSection(
+                    selectedCity = selectedCity,
+                    selectedNeighborhood = selectedNeighborhood,
+                    anchorLat = anchorLat,
+                    anchorLng = anchorLng,
+                    dietaryPreference = dietaryPreference,
+                    existingSpots = allSpots,
+                    onBookmarkPopular = onBookmarkPopular
+                )
             }
         }
 
@@ -631,13 +1175,13 @@ private fun RankingsTabContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "This or That Battle",
+                                text = "Quick This-or-That Pick",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = tc.accentPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Run quick 2-second head-to-head matchups to sharpen your 0–10 rankings.",
+                                text = "No stars. No numbers. Just tap which meal felt better to sharpen your rank.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = tc.inkPrimary
                             )
@@ -746,10 +1290,15 @@ private fun RankingsTabContent(
                                 )
                             }
                             Spacer(Modifier.height(2.dp))
+                            val spotCoords = FoodSpotGeocoder.resolveForDisplay(spot)
+                            val distLabel = TasteRankEngine.formatDistanceKm(
+                                TasteRankEngine.computeDistanceKm(anchorLat, anchorLng, spotCoords.first, spotCoords.second)
+                            )
                             val locText = buildString {
                                 append(spot.cuisine)
                                 if (spot.neighborhood.isNotBlank()) append(" · ${spot.neighborhood}")
-                                append(" · ${spot.city}")
+                                append(" · ${normalizeClinkCity(spot.city)}")
+                                if (distLabel.isNotBlank()) append(" · $distLabel")
                             }
                             Text(
                                 text = locText,
@@ -760,31 +1309,38 @@ private fun RankingsTabContent(
 
                         if (!showWantToTry) {
                             Spacer(Modifier.width(10.dp))
+                            val feelingBg = when (tier) {
+                                TasteSentimentTier.LOVED -> tc.lemon
+                                TasteSentimentTier.FINE -> tc.warningSoft
+                                TasteSentimentTier.SKIP -> tc.alertSoft
+                            }
+                            val feelingFg = when (tier) {
+                                TasteSentimentTier.LOVED -> tc.lemonInk
+                                TasteSentimentTier.FINE -> tc.warning
+                                TasteSentimentTier.SKIP -> tc.alert
+                            }
                             Column(horizontalAlignment = Alignment.End) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(tc.lemon)
-                                ) {
+                                StatusPill(
+                                    text = if (unlockProgress.rankScoreUnlocked) {
+                                        "${tier.emojiLabel} · ${String.format(java.util.Locale.US, "%.1f", spot.rankScore)}"
+                                    } else {
+                                        tier.label
+                                    },
+                                    backgroundColor = feelingBg,
+                                    contentColor = feelingFg
+                                )
+                                if (spot.comparisonsCount > 0) {
+                                    Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = String.format(Locale.US, "%.1f", spot.rankScore),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = tc.lemonInk,
-                                        fontWeight = FontWeight.ExtraBold
+                                        text = "${spot.comparisonsCount} picks",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tc.inkMuted
                                     )
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = tier.emojiLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tc.inkMuted
-                                )
                             }
                         } else {
                             StatusPill(
-                                text = "Want to Try",
+                                text = "Saved",
                                 backgroundColor = tc.accentSoft,
                                 contentColor = tc.accentPrimary
                             )
@@ -1024,13 +1580,11 @@ private fun CuratedListsTabContent(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    if (spot.rankScore > 0.0) {
-                                        StatusPill(
-                                            text = String.format(Locale.US, "%.1f", spot.rankScore),
-                                            backgroundColor = tc.lemonSoft,
-                                            contentColor = tc.inkPrimary
-                                        )
-                                    }
+                                    StatusPill(
+                                        text = TasteSentimentTier.fromKey(spot.sentimentTier).emojiLabel,
+                                        backgroundColor = tc.lemonSoft,
+                                        contentColor = tc.inkPrimary
+                                    )
                                 }
                             }
                         }
@@ -1046,10 +1600,13 @@ private fun CuratedListsTabContent(
                             Text("Manage Spots", color = tc.accentPrimary, fontWeight = FontWeight.SemiBold)
                         }
                         Row {
-                            TextButton(onClick = { onShareList(list, resolvedSpots) }) {
-                                Icon(Icons.Filled.Share, contentDescription = "Share list card", tint = tc.inkPrimary, modifier = Modifier.size(16.dp))
+                            TextButton(
+                                onClick = { onShareList(list, resolvedSpots) },
+                                modifier = Modifier.testTag("list_share_button_${list.id}")
+                            ) {
+                                Icon(Icons.Filled.Share, contentDescription = "Share to WhatsApp or Instagram Stories", tint = tc.inkPrimary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Share Card", color = tc.inkPrimary, fontWeight = FontWeight.SemiBold)
+                                Text("WhatsApp / Story", color = tc.inkPrimary, fontWeight = FontWeight.SemiBold)
                             }
                             IconButton(onClick = { onDeleteList(list.id) }) {
                                 Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete list", tint = tc.alert, modifier = Modifier.size(19.dp))

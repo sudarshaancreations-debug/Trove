@@ -56,6 +56,7 @@ import com.example.data.model.ActionablePlanResult
 import com.example.data.model.AiAnalysisDraft
 import com.example.data.model.AiPalateSuggestion
 import com.example.data.model.CategoryBudget
+import com.example.data.model.CommunityTastePost
 import com.example.data.model.ContingencyPlanResult
 import com.example.data.model.CoreCategory
 import com.example.data.model.CuratedFoodList
@@ -65,6 +66,7 @@ import com.example.data.model.FoodSpotRank
 import com.example.data.model.FoodVisitStatus
 import com.example.data.model.GroundedResearchMode
 import com.example.data.model.GroundedResearchState
+import com.example.data.model.ImportedFoodSpotDraft
 import com.example.data.model.LifeCalendarEvent
 import com.example.data.model.LifestyleRecommendation
 import com.example.data.model.NaturalLanguageSearchResult
@@ -165,16 +167,40 @@ fun LocalPreviewShell(
     var calendarEvents by remember { mutableStateOf(seedPreviewCalendarEvents()) }
     var recurringBills by remember { mutableStateOf(seedPreviewRecurringBills()) }
     var foodSpots by remember { mutableStateOf(seedPreviewFoodSpots()) }
+    var communityFeed by remember { mutableStateOf(seedPreviewCommunityFeed()) }
+    var followedUids by remember { mutableStateOf(setOf("friend_ananya", "friend_rohan")) }
+    var previewComments by remember {
+        mutableStateOf(
+            mapOf(
+                "feed_hyd_biryani" to listOf(
+                    TasteComment(
+                        id = "cmt_1",
+                        userId = "friend_rohan",
+                        authorName = "Rohan Deshmukh",
+                        text = "Ask for extra mirchi ka salan on the side — game changer."
+                    )
+                ),
+                "feed_blr_dosa" to listOf(
+                    TasteComment(
+                        id = "cmt_2",
+                        userId = "friend_meera",
+                        authorName = "Meera Nair",
+                        text = "Go before 8:30 AM on Sundays to skip the Gandhi Bazaar line!"
+                    )
+                )
+            )
+        )
+    }
     var foodLists by remember {
         mutableStateOf(
             listOf(
                 CuratedFoodList(
                     id = "list_weekend",
                     userId = LOCAL_PREVIEW_UID,
-                    title = "Weekend Indiranagar Picks",
-                    city = "Bengaluru",
-                    description = "Favorite cafés and unfiltered dining spots",
-                    spotIds = listOf("spot_1", "spot_2")
+                    title = "Best Biryani & Dosa Trail",
+                    city = "Bangalore & Hyderabad",
+                    description = "Zero-hype personal favorites to send friends visiting either city",
+                    spotIds = listOf("spot_2", "spot_3", "spot_4", "spot_1")
                 )
             )
         )
@@ -193,6 +219,7 @@ fun LocalPreviewShell(
     var receiptScanState by remember { mutableStateOf<AiTaskState<ScannedReceiptDraft>>(AiTaskState.Idle) }
     var groundedResearchState by remember { mutableStateOf<GroundedResearchState>(GroundedResearchState.Idle) }
     var palateAiState by remember { mutableStateOf<AiTaskState<List<AiPalateSuggestion>>>(AiTaskState.Idle) }
+    var foodImportAiState by remember { mutableStateOf<AiTaskState<List<ImportedFoodSpotDraft>>>(AiTaskState.Idle) }
 
     var selectedTab by remember { mutableStateOf(TroveTab.HOME) }
     var targetCollectionId by remember { mutableStateOf<String?>(null) }
@@ -232,7 +259,7 @@ fun LocalPreviewShell(
         )
     }
 
-    val tasteState = remember(foodSpots, foodLists) {
+    val tasteState = remember(foodSpots, foodLists, communityFeed, followedUids) {
         val been = foodSpots.filter { it.visitStatus == FoodVisitStatus.BEEN.key }.sortedByDescending { it.rankScore }
         val want = foodSpots.filter { it.visitStatus == FoodVisitStatus.WANT_TO_TRY.key }
         TasteClubUiState(
@@ -241,8 +268,8 @@ fun LocalPreviewShell(
             wantToTrySpots = want,
             allSpots = foodSpots,
             curatedLists = foodLists,
-            communityFeed = emptyList(),
-            followedUids = emptySet(),
+            communityFeed = communityFeed,
+            followedUids = followedUids,
             personality = TasteRankEngine.analyzeFoodPersonality(foodSpots, foodLists)
         )
     }
@@ -439,15 +466,36 @@ fun LocalPreviewShell(
                                         currency = profile.currency,
                                         palateAiState = palateAiState,
                                         onBack = { showTasteClub = false },
-                                        onSaveFoodSpot = { spot, _, _ ->
+                                        onSaveFoodSpot = { spot, authorName, publishToFeed ->
                                             val id = spot.id.ifBlank { "spot_${UUID.randomUUID().toString().take(8)}" }
-                                            val updated = spot.copy(id = id, userId = LOCAL_PREVIEW_UID)
+                                            val updated = spot.copy(id = id, userId = LOCAL_PREVIEW_UID, sharedToFeed = publishToFeed)
                                             foodSpots = if (foodSpots.any { it.id == id }) {
                                                 foodSpots.map { if (it.id == id) updated else it }
                                             } else {
                                                 listOf(updated) + foodSpots
                                             }
-                                            toast("Saved '${updated.restaurantName}'.")
+                                            if (publishToFeed && updated.visitStatus == FoodVisitStatus.BEEN.key) {
+                                                val post = CommunityTastePost(
+                                                    id = "feed_${UUID.randomUUID().toString().take(8)}",
+                                                    userId = LOCAL_PREVIEW_UID,
+                                                    authorName = authorName.ifBlank { profile.displayName },
+                                                    restaurantName = updated.restaurantName,
+                                                    city = updated.city,
+                                                    cuisine = updated.cuisine,
+                                                    topDish = updated.signatureDishes.firstOrNull().orEmpty(),
+                                                    sentimentTier = updated.sentimentTier,
+                                                    rankScore = updated.rankScore,
+                                                    unfilteredNote = updated.unfilteredNote,
+                                                    estimatedCostForTwo = updated.estimatedCostForTwo,
+                                                    latitude = updated.latitude,
+                                                    longitude = updated.longitude,
+                                                    photoBase64 = updated.photoBase64
+                                                )
+                                                communityFeed = listOf(post) + communityFeed
+                                                toast("Ranked '${updated.restaurantName}' & shared to Live Feed!")
+                                            } else {
+                                                toast("Saved '${updated.restaurantName}'.")
+                                            }
                                         },
                                         onRecordHeadToHeadWin = { winner, loser ->
                                             val (newWScore, newLScore) = TasteRankEngine.applyHeadToHeadMatchup(winner, loser)
@@ -458,7 +506,7 @@ fun LocalPreviewShell(
                                                     else -> it
                                                 }
                                             }
-                                            toast("${winner.restaurantName} ranked higher!")
+                                            toast("${winner.restaurantName} moved up your rank!")
                                         },
                                         onDeleteFoodSpot = { id ->
                                             foodSpots = foodSpots.filterNot { it.id == id }
@@ -484,9 +532,47 @@ fun LocalPreviewShell(
                                             foodLists = foodLists.filterNot { it.id == id }
                                             toast("Deleted list.")
                                         },
-                                        onToggleClink = { toast("Sign in with Google to interact with the community feed.") },
-                                        onToggleFollowAuthor = { _, _ -> toast("Sign in with Google to follow foodies.") },
-                                        onBookmarkFeedPost = { toast("Sign in with Google to bookmark community posts.") },
+                                        onToggleClink = { post ->
+                                            communityFeed = communityFeed.map { existing ->
+                                                if (existing.id != post.id) existing
+                                                else {
+                                                    val hasClinked = LOCAL_PREVIEW_UID in existing.clinkedByUids
+                                                    val nextUids = if (hasClinked) {
+                                                        existing.clinkedByUids - LOCAL_PREVIEW_UID
+                                                    } else {
+                                                        existing.clinkedByUids + LOCAL_PREVIEW_UID
+                                                    }
+                                                    val delta = if (hasClinked) -1 else 1
+                                                    existing.copy(
+                                                        clinkedByUids = nextUids,
+                                                        clinkCount = (existing.clinkCount + delta).coerceAtLeast(0)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onToggleFollowAuthor = { uid, name ->
+                                            val wasFollowing = uid in followedUids
+                                            followedUids = if (wasFollowing) followedUids - uid else followedUids + uid
+                                            toast(if (wasFollowing) "Unfollowed $name" else "Following $name")
+                                        },
+                                        onBookmarkFeedPost = { post ->
+                                            foodSpots = listOf(
+                                                FoodSpotRank(
+                                                    id = "spot_${UUID.randomUUID().toString().take(8)}",
+                                                    userId = LOCAL_PREVIEW_UID,
+                                                    restaurantName = post.restaurantName,
+                                                    city = post.city,
+                                                    cuisine = post.cuisine,
+                                                    visitStatus = FoodVisitStatus.WANT_TO_TRY.key,
+                                                    signatureDishes = listOfNotNull(post.topDish.takeIf { it.isNotBlank() }),
+                                                    unfilteredNote = "Via ${post.authorName}: ${post.unfilteredNote}".take(380),
+                                                    estimatedCostForTwo = post.estimatedCostForTwo,
+                                                    latitude = post.latitude,
+                                                    longitude = post.longitude
+                                                )
+                                            ) + foodSpots
+                                            toast("Saved '${post.restaurantName}' to Want to Try!")
+                                        },
                                         onBookmarkLeaderboardEntry = { entry ->
                                             foodSpots = listOf(
                                                 FoodSpotRank(
@@ -495,15 +581,34 @@ fun LocalPreviewShell(
                                                     restaurantName = entry.restaurantName,
                                                     city = entry.city,
                                                     cuisine = entry.cuisine,
-                                                    visitStatus = FoodVisitStatus.WANT_TO_TRY.key
+                                                    visitStatus = FoodVisitStatus.WANT_TO_TRY.key,
+                                                    signatureDishes = entry.topDishes
                                                 )
                                             ) + foodSpots
                                             toast("Added '${entry.restaurantName}' to Want to Try.")
                                         },
-                                        onObservePostComments = { flowOf(emptyList<TasteComment>()) },
-                                        onAddComment = { _, _, _ -> toast("Sign in with Google to post comments.") },
-                                        onDeleteComment = { _, _ -> },
-                                        onDeleteOwnCommunityPost = { },
+                                        onObservePostComments = { postId ->
+                                            flowOf(previewComments[postId].orEmpty())
+                                        },
+                                        onAddComment = { postId, authorName, text ->
+                                            val newComment = TasteComment(
+                                                id = "cmt_${UUID.randomUUID().toString().take(8)}",
+                                                userId = LOCAL_PREVIEW_UID,
+                                                authorName = authorName.ifBlank { profile.displayName },
+                                                text = text
+                                            )
+                                            previewComments = previewComments + (postId to (previewComments[postId].orEmpty() + newComment))
+                                            toast("Reply posted.")
+                                        },
+                                        onDeleteComment = { postId, commentId ->
+                                            previewComments = previewComments + (
+                                                postId to previewComments[postId].orEmpty().filterNot { it.id == commentId }
+                                            )
+                                        },
+                                        onDeleteOwnCommunityPost = { postId ->
+                                            communityFeed = communityFeed.filterNot { it.id == postId }
+                                            toast("Removed from Live Feed.")
+                                        },
                                         onGeneratePalateMatches = {
                                             scope.launch {
                                                 palateAiState = AiTaskState.Loading
@@ -511,6 +616,22 @@ fun LocalPreviewShell(
                                                     rankedSpots = tasteState.beenSpots,
                                                     safeToSpend = safeToSpend.safeToSpend,
                                                     currency = profile.currency
+                                                ).fold(
+                                                    onSuccess = { palateAiState = AiTaskState.Success(it) },
+                                                    onFailure = {
+                                                        palateAiState = AiTaskState.Error(it.localizedMessage ?: "Palate AI failed.")
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onGeneratePalateMatchesWithDiet = { diet ->
+                                            scope.launch {
+                                                palateAiState = AiTaskState.Loading
+                                                aiService.generatePalateSuggestions(
+                                                    rankedSpots = tasteState.beenSpots,
+                                                    safeToSpend = safeToSpend.safeToSpend,
+                                                    currency = profile.currency,
+                                                    dietaryPreference = diet
                                                 ).fold(
                                                     onSuccess = { palateAiState = AiTaskState.Success(it) },
                                                     onFailure = {
@@ -527,6 +648,58 @@ fun LocalPreviewShell(
                                             foodSpots = foodSpots.map { if (it.id == id) it.copy(latitude = lat, longitude = lng) else it }
                                             toast("Pin updated.")
                                         },
+                                        foodImportAiState = foodImportAiState,
+                                        onParseImportedFoodSpots = { rawText, platform, city, bmp ->
+                                            scope.launch {
+                                                foodImportAiState = AiTaskState.Loading
+                                                aiService.parseImportedFoodSpots(
+                                                    rawInput = rawText,
+                                                    sourcePlatform = platform,
+                                                    defaultCity = city,
+                                                    currency = profile.currency,
+                                                    bitmap = bmp
+                                                ).fold(
+                                                    onSuccess = { foodImportAiState = AiTaskState.Success(it) },
+                                                    onFailure = {
+                                                        foodImportAiState = AiTaskState.Error(it.localizedMessage ?: "Could not extract places.")
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onSaveImportedDrafts = { drafts, asBeen, listTitle ->
+                                            val createdSpots = drafts.map { d ->
+                                                FoodSpotRank(
+                                                    id = "spot_${UUID.randomUUID().toString().take(8)}",
+                                                    userId = LOCAL_PREVIEW_UID,
+                                                    restaurantName = d.restaurantName,
+                                                    city = d.city,
+                                                    neighborhood = d.neighborhood,
+                                                    cuisine = d.cuisine,
+                                                    visitStatus = if (asBeen) FoodVisitStatus.BEEN.key else FoodVisitStatus.WANT_TO_TRY.key,
+                                                    sentimentTier = TasteSentimentTier.LOVED.key,
+                                                    rankScore = if (asBeen) TasteSentimentTier.LOVED.defaultScore else 0.0,
+                                                    signatureDishes = d.signatureDishes,
+                                                    unfilteredNote = d.note,
+                                                    estimatedCostForTwo = d.estimatedCostForTwo
+                                                )
+                                            }
+                                            foodSpots = createdSpots + foodSpots
+                                            if (!listTitle.isNullOrBlank() && createdSpots.isNotEmpty()) {
+                                                foodLists = listOf(
+                                                    CuratedFoodList(
+                                                        id = "list_${UUID.randomUUID().toString().take(8)}",
+                                                        userId = LOCAL_PREVIEW_UID,
+                                                        title = listTitle,
+                                                        city = createdSpots.first().city,
+                                                        description = "Imported from ${drafts.first().sourcePlatform}",
+                                                        spotIds = createdSpots.map { it.id }
+                                                    )
+                                                ) + foodLists
+                                            }
+                                            foodImportAiState = AiTaskState.Idle
+                                            toast("Imported ${createdSpots.size} ${if (createdSpots.size == 1) "place" else "places"}!")
+                                        },
+                                        onClearFoodImportState = { foodImportAiState = AiTaskState.Idle },
                                         groundedResearchState = groundedResearchState,
                                         onRunGroundedResearch = runResearch,
                                         onClearGroundedResearch = { groundedResearchState = GroundedResearchState.Idle }
@@ -1221,37 +1394,171 @@ private fun seedPreviewRecurringBills(): List<RecurringBill> = listOf(
 
 private fun seedPreviewFoodSpots(): List<FoodSpotRank> = listOf(
     FoodSpotRank(
-        id = "spot_1",
-        userId = LOCAL_PREVIEW_UID,
-        restaurantName = "Third Wave Coffee Roasters",
-        city = "Bengaluru",
-        neighborhood = "Indiranagar",
-        cuisine = "Cafe",
-        visitStatus = FoodVisitStatus.BEEN.key,
-        sentimentTier = TasteSentimentTier.LOVED.key,
-        rankScore = 8.9,
-        comparisonsCount = 3,
-        signatureDishes = listOf("Sea Salt Mocha", "Almond Croissant"),
-        unfilteredNote = "Great pour-overs and quiet morning corners.",
-        estimatedCostForTwo = 900.0,
-        latitude = 12.9784,
-        longitude = 77.6408
-    ),
-    FoodSpotRank(
         id = "spot_2",
         userId = LOCAL_PREVIEW_UID,
         restaurantName = "CTR Shri Sagar",
-        city = "Bengaluru",
+        city = "Bangalore",
         neighborhood = "Malleshwaram",
-        cuisine = "South Indian",
+        cuisine = "Dosa & South Indian",
         visitStatus = FoodVisitStatus.BEEN.key,
         sentimentTier = TasteSentimentTier.LOVED.key,
         rankScore = 9.4,
         comparisonsCount = 5,
         signatureDishes = listOf("Benne Masala Dosa", "Filter Coffee"),
-        unfilteredNote = "Unbeatable crisp golden benne dosa.",
+        unfilteredNote = "Unbeatable crisp golden benne dosa. Go before 8:30 AM to beat the rush.",
         estimatedCostForTwo = 350.0,
         latitude = 12.9982,
         longitude = 77.5695
+    ),
+    FoodSpotRank(
+        id = "spot_3",
+        userId = LOCAL_PREVIEW_UID,
+        restaurantName = "Hotel Shadab",
+        city = "Hyderabad",
+        neighborhood = "Charminar",
+        cuisine = "Biryani",
+        visitStatus = FoodVisitStatus.BEEN.key,
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 9.2,
+        comparisonsCount = 4,
+        signatureDishes = listOf("Mutton Dum Biryani", "Double Ka Meetha"),
+        unfilteredNote = "The biryani at that one place — saffron aroma, tender meat, zero shortcuts.",
+        estimatedCostForTwo = 900.0,
+        latitude = 17.3688,
+        longitude = 78.4747
+    ),
+    FoodSpotRank(
+        id = "spot_4",
+        userId = LOCAL_PREVIEW_UID,
+        restaurantName = "Brik Oven",
+        city = "Bangalore",
+        neighborhood = "Church Street",
+        cuisine = "Pizza & Italian",
+        visitStatus = FoodVisitStatus.BEEN.key,
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 8.9,
+        comparisonsCount = 3,
+        signatureDishes = listOf("Burrata Sourdough Pizza", "Tiramisu"),
+        unfilteredNote = "Blistered sourdough crust that stays light till the very last slice.",
+        estimatedCostForTwo = 1800.0,
+        latitude = 12.9756,
+        longitude = 77.6048
+    ),
+    FoodSpotRank(
+        id = "spot_1",
+        userId = LOCAL_PREVIEW_UID,
+        restaurantName = "Third Wave Coffee Roasters",
+        city = "Bangalore",
+        neighborhood = "Indiranagar",
+        cuisine = "Cafe & Coffee",
+        visitStatus = FoodVisitStatus.BEEN.key,
+        sentimentTier = TasteSentimentTier.FINE.key,
+        rankScore = 7.1,
+        comparisonsCount = 2,
+        signatureDishes = listOf("Sea Salt Mocha", "Almond Croissant"),
+        unfilteredNote = "Reliable pour-overs and quiet morning corners.",
+        estimatedCostForTwo = 900.0,
+        latitude = 12.9784,
+        longitude = 77.6408
+    ),
+    FoodSpotRank(
+        id = "spot_want_1",
+        userId = LOCAL_PREVIEW_UID,
+        restaurantName = "Bawarchi (RTC X Roads)",
+        city = "Hyderabad",
+        neighborhood = "RTC X Roads",
+        cuisine = "Biryani",
+        visitStatus = FoodVisitStatus.WANT_TO_TRY.key,
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 0.0,
+        signatureDishes = listOf("Chicken Dum Biryani", "Mirchi Ka Salan"),
+        unfilteredNote = "Recommended by Rohan — go only to the original RTC X Roads branch.",
+        estimatedCostForTwo = 850.0,
+        latitude = 17.4062,
+        longitude = 78.4975
     )
 )
+
+private fun seedPreviewCommunityFeed(): List<CommunityTastePost> = listOf(
+    CommunityTastePost(
+        id = "feed_hyd_biryani",
+        userId = "friend_ananya",
+        authorName = "Ananya Rao",
+        restaurantName = "Hotel Shadab",
+        city = "Hyderabad",
+        cuisine = "Biryani",
+        topDish = "Mutton Dum Biryani",
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 9.5,
+        unfilteredNote = "The saffron hits before the plate even lands. Skip the 2 PM peak and grab the upstairs section.",
+        estimatedCostForTwo = 900.0,
+        clinkCount = 14,
+        latitude = 17.3688,
+        longitude = 78.4747
+    ),
+    CommunityTastePost(
+        id = "feed_blr_dosa",
+        userId = "friend_kabir",
+        authorName = "Kabir Verma",
+        restaurantName = "Vidyarthi Bhavan",
+        city = "Bangalore",
+        cuisine = "Dosa & South Indian",
+        topDish = "Crispy Masala Dosa & Filter Coffee",
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 9.3,
+        unfilteredNote = "Thick crispy edges with sagu and red chutney that still beat every overhyped new cafe.",
+        estimatedCostForTwo = 300.0,
+        clinkCount = 19,
+        latitude = 12.9450,
+        longitude = 77.5714
+    ),
+    CommunityTastePost(
+        id = "feed_hyd_bawarchi",
+        userId = "friend_rohan",
+        authorName = "Rohan Deshmukh",
+        restaurantName = "Bawarchi (RTC X Roads)",
+        city = "Hyderabad",
+        cuisine = "Biryani",
+        topDish = "Chicken Dum Biryani",
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 9.1,
+        unfilteredNote = "The Biryani at that one place — smoky masala at the bottom of the handi, zero paid hype.",
+        estimatedCostForTwo = 850.0,
+        clinkCount = 11,
+        latitude = 17.4062,
+        longitude = 78.4975
+    ),
+    CommunityTastePost(
+        id = "feed_blr_pizza",
+        userId = "friend_meera",
+        authorName = "Meera Nair",
+        restaurantName = "Brik Oven",
+        city = "Bangalore",
+        cuisine = "Pizza & Italian",
+        topDish = "Burrata Sourdough Pizza",
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 8.9,
+        unfilteredNote = "Charred Neapolitan crust that stays airy even after four slices. Order the tiramisu too.",
+        estimatedCostForTwo = 1800.0,
+        clinkCount = 9,
+        latitude = 12.9756,
+        longitude = 77.6048
+    ),
+    CommunityTastePost(
+        id = "feed_hyd_chai",
+        userId = "friend_diya",
+        authorName = "Diya Menon",
+        restaurantName = "Cafe Niloufer",
+        city = "Hyderabad",
+        cuisine = "Cafe & Coffee",
+        topDish = "Irani Chai & Maska Bun",
+        sentimentTier = TasteSentimentTier.LOVED.key,
+        rankScore = 8.8,
+        unfilteredNote = "Late-evening Lakdikapul ritual. Warm maska bun + cutting chai fixes any bad day.",
+        estimatedCostForTwo = 350.0,
+        clinkCount = 12,
+        latitude = 17.4008,
+        longitude = 78.4626
+    )
+)
+

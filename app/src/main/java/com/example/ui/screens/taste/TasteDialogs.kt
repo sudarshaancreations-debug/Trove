@@ -70,18 +70,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.TastePhotoHelper
+import com.example.core.TasteShareTarget
 import com.example.data.domain.FinancialEngine
 import com.example.data.domain.TasteRankEngine
+import com.example.data.model.CLINK_LAUNCH_CITIES
 import com.example.data.model.CuratedFoodList
 import com.example.data.model.FoodSpotRank
 import com.example.data.model.FoodVisitStatus
 import com.example.data.model.POPULAR_FOOD_CUISINES
 import com.example.data.model.TasteSentimentTier
+import com.example.data.model.normalizeClinkCity
 import com.example.ui.components.ElectricLemonButton
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.LocalTroveColors
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -231,9 +233,9 @@ fun LogFoodSpotDialog(
                     BattleChoiceCard(
                         badge = "NEW SPOT",
                         name = candidateName,
-                        subtitle = "$cuisine · ${city.ifBlank { "Bengaluru" }}",
+                        subtitle = "$cuisine · ${normalizeClinkCity(city.ifBlank { "Bangalore" })}",
                         dish = candidateDish,
-                        scoreText = null,
+                        rankBadgeText = null,
                         onClick = {
                             val nextHigh = midIdx
                             val steps = comparisonSteps + 1
@@ -267,12 +269,13 @@ fun LogFoodSpotDialog(
                         }
                     }
 
+                    val opponentGlobalRank = existingBeenSpots.indexOfFirst { it.id == opponent.id }.takeIf { it >= 0 }?.plus(1)
                     BattleChoiceCard(
                         badge = "YOUR RANKED SPOT",
                         name = opponent.restaurantName,
-                        subtitle = "${opponent.cuisine} · ${opponent.city}",
+                        subtitle = "${opponent.cuisine} · ${normalizeClinkCity(opponent.city)}",
                         dish = opponent.signatureDishes.firstOrNull().orEmpty(),
-                        scoreText = String.format(Locale.US, "%.1f", opponent.rankScore),
+                        rankBadgeText = opponentGlobalRank?.let { "#$it" } ?: TasteSentimentTier.fromKey(opponent.sentimentTier).emojiLabel,
                         onClick = {
                             val nextLow = midIdx + 1
                             val steps = comparisonSteps + 1
@@ -300,7 +303,7 @@ fun LogFoodSpotDialog(
                                 onSave(buildSpot(fallback, comparisonSteps), shareToFeed)
                             }
                         ) {
-                            Text("Skip & Auto-Score", color = tc.accentPrimary)
+                            Text("Skip & Place in Tier", color = tc.accentPrimary)
                         }
                     }
                 }
@@ -373,6 +376,32 @@ fun LogFoodSpotDialog(
                     )
 
                     Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CLINK_LAUNCH_CITIES.forEach { presetCity ->
+                            val selected = normalizeClinkCity(city).equals(presetCity, ignoreCase = true)
+                            Surface(
+                                color = if (selected) tc.accentSoft else tc.card,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, if (selected) tc.accentPrimary else tc.border),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { city = presetCity }
+                                    .testTag("spot_city_chip_${presetCity.lowercase()}")
+                            ) {
+                                Text(
+                                    text = presetCity,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) tc.accentPrimary else tc.inkPrimary,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -380,6 +409,7 @@ fun LogFoodSpotDialog(
                             value = city,
                             onValueChange = { city = it },
                             label = { Text("City") },
+                            placeholder = { Text("Bangalore or Hyderabad") },
                             singleLine = true,
                             colors = tasteFieldColors(),
                             modifier = Modifier.weight(1f)
@@ -388,7 +418,7 @@ fun LogFoodSpotDialog(
                             value = neighborhood,
                             onValueChange = { neighborhood = it },
                             label = { Text("Area / Locality") },
-                            placeholder = { Text("Indiranagar") },
+                            placeholder = { Text("Indiranagar / Jubilee Hills") },
                             singleLine = true,
                             colors = tasteFieldColors(),
                             modifier = Modifier.weight(1f)
@@ -424,7 +454,7 @@ fun LogFoodSpotDialog(
 
                     if (visitStatus == FoodVisitStatus.BEEN) {
                         Text(
-                            text = "Gut Reaction (No 5-Star Noise)",
+                            text = "How did the meal feel? (No stars, no numbers)",
                             style = MaterialTheme.typography.labelMedium,
                             color = tc.inkMuted
                         )
@@ -623,7 +653,7 @@ fun LogFoodSpotDialog(
                                     color = tc.inkPrimary
                                 )
                                 Text(
-                                    text = "Post your honest score & top dish to the community feed",
+                                    text = "Post where you went, what you ordered & how it felt",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tc.inkMuted
                                 )
@@ -722,13 +752,13 @@ fun HeadToHeadBattleDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Rank, Don't Rate",
+                            text = "This or That · No Stars, No Numbers",
                             style = MaterialTheme.typography.headlineSmall,
                             color = tc.inkPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Tap the place you'd go back to tonight",
+                            text = "Tap the meal you'd crave again tonight to move it up your rank",
                             style = MaterialTheme.typography.bodySmall,
                             color = tc.inkMuted
                         )
@@ -740,23 +770,25 @@ fun HeadToHeadBattleDialog(
 
                 if (pair == null) {
                     Text(
-                        text = "Log at least 2 visited spots to start head-to-head battles.",
+                        text = "Log at least 2 visited spots to start this-or-that ranking.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = tc.inkMuted
                     )
                 } else {
                     val (left, right) = pair
+                    val leftRank = beenSpots.indexOfFirst { it.id == left.id }.takeIf { it >= 0 }?.plus(1)
+                    val rightRank = beenSpots.indexOfFirst { it.id == right.id }.takeIf { it >= 0 }?.plus(1)
                     BattleChoiceCard(
                         badge = TasteSentimentTier.fromKey(left.sentimentTier).label.uppercase(),
                         name = left.restaurantName,
                         subtitle = buildString {
-                            append("${left.cuisine} · ${left.city}")
+                            append("${left.cuisine} · ${normalizeClinkCity(left.city)}")
                             if (left.estimatedCostForTwo > 0) {
                                 append(" · ${FinancialEngine.formatCurrency(left.estimatedCostForTwo, currency)}")
                             }
                         },
                         dish = left.signatureDishes.firstOrNull().orEmpty(),
-                        scoreText = String.format(Locale.US, "%.1f", left.rankScore),
+                        rankBadgeText = leftRank?.let { "#$it" } ?: "—",
                         onClick = {
                             onPickWinner(left, right)
                             shuffleSeed += 1
@@ -783,13 +815,13 @@ fun HeadToHeadBattleDialog(
                         badge = TasteSentimentTier.fromKey(right.sentimentTier).label.uppercase(),
                         name = right.restaurantName,
                         subtitle = buildString {
-                            append("${right.cuisine} · ${right.city}")
+                            append("${right.cuisine} · ${normalizeClinkCity(right.city)}")
                             if (right.estimatedCostForTwo > 0) {
                                 append(" · ${FinancialEngine.formatCurrency(right.estimatedCostForTwo, currency)}")
                             }
                         },
                         dish = right.signatureDishes.firstOrNull().orEmpty(),
-                        scoreText = String.format(Locale.US, "%.1f", right.rankScore),
+                        rankBadgeText = rightRank?.let { "#$it" } ?: "—",
                         onClick = {
                             onPickWinner(right, left)
                             shuffleSeed += 1
@@ -826,7 +858,7 @@ private fun BattleChoiceCard(
     name: String,
     subtitle: String,
     dish: String,
-    scoreText: String?,
+    rankBadgeText: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -871,7 +903,7 @@ private fun BattleChoiceCard(
                 )
                 if (dish.isNotBlank()) {
                     Text(
-                        text = "Must-try: $dish",
+                        text = "Ordered: $dish",
                         style = MaterialTheme.typography.labelSmall,
                         color = tc.inkPrimary,
                         fontWeight = FontWeight.SemiBold,
@@ -880,7 +912,7 @@ private fun BattleChoiceCard(
                     )
                 }
             }
-            if (scoreText != null) {
+            if (rankBadgeText != null) {
                 Spacer(Modifier.width(12.dp))
                 Box(
                     contentAlignment = Alignment.Center,
@@ -890,7 +922,7 @@ private fun BattleChoiceCard(
                         .background(tc.accentSoft)
                 ) {
                     Text(
-                        text = scoreText,
+                        text = rankBadgeText,
                         style = MaterialTheme.typography.titleMedium,
                         color = tc.accentPrimary,
                         fontWeight = FontWeight.ExtraBold
@@ -963,11 +995,32 @@ fun CreateFoodListDialog(
                         .fillMaxWidth()
                         .testTag("list_title_input")
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CLINK_LAUNCH_CITIES.forEach { preset ->
+                        val selected = normalizeClinkCity(city).equals(preset, ignoreCase = true)
+                        Surface(
+                            color = if (selected) tc.accentSoft else tc.card,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, if (selected) tc.accentPrimary else tc.border),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { city = preset }
+                        ) {
+                            Text(
+                                text = preset,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) tc.accentPrimary else tc.inkPrimary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = city,
                     onValueChange = { city = it },
                     label = { Text("City or Vibe") },
-                    placeholder = { Text("Bengaluru / Late-Night Eats") },
+                    placeholder = { Text("Bangalore / Hyderabad / Late-Night Eats") },
                     singleLine = true,
                     colors = tasteFieldColors(),
                     modifier = Modifier.fillMaxWidth()
@@ -1106,7 +1159,7 @@ fun ManageListSpotsDialog(
                                     color = tc.inkPrimary
                                 )
                                 Text(
-                                    text = "${spot.cuisine} · ${spot.city}${if (spot.rankScore > 0) " · ${String.format(Locale.US, "%.1f", spot.rankScore)}" else ""}",
+                                    text = "${spot.cuisine} · ${normalizeClinkCity(spot.city)} · ${TasteSentimentTier.fromKey(spot.sentimentTier).label}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tc.inkMuted
                                 )
@@ -1125,6 +1178,128 @@ fun ManageListSpotsDialog(
 }
 
 @Composable
+fun ShareTasteTargetDialog(
+    title: String,
+    subtitle: String,
+    onSelectTarget: (TasteShareTarget) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tc = LocalTroveColors.current
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = tc.surface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, tc.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tc.inkPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tc.inkMuted
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close share sheet", tint = tc.inkMuted)
+                    }
+                }
+
+                ShareTargetRow(
+                    label = "Share to WhatsApp",
+                    description = "Send editorial rank card + dish caption directly to a chat or group",
+                    badge = "WHATSAPP",
+                    highlight = true,
+                    onClick = { onSelectTarget(TasteShareTarget.WHATSAPP) },
+                    modifier = Modifier.testTag("share_target_whatsapp")
+                )
+                ShareTargetRow(
+                    label = "Share to Instagram Stories",
+                    description = "Full-bleed 9:16 zero-star story card ready to post",
+                    badge = "STORIES",
+                    highlight = false,
+                    onClick = { onSelectTarget(TasteShareTarget.INSTAGRAM_STORIES) },
+                    modifier = Modifier.testTag("share_target_instagram")
+                )
+                ShareTargetRow(
+                    label = "More Apps",
+                    description = "Save image or share via any messaging or social app",
+                    badge = "SYSTEM",
+                    highlight = false,
+                    onClick = { onSelectTarget(TasteShareTarget.SYSTEM) },
+                    modifier = Modifier.testTag("share_target_system")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareTargetRow(
+    label: String,
+    description: String,
+    badge: String,
+    highlight: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tc = LocalTroveColors.current
+    Surface(
+        color = if (highlight) tc.lemonSoft else tc.card,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, if (highlight) tc.accentPrimary else tc.border),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = tc.inkPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tc.inkMuted
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            StatusPill(
+                text = badge,
+                backgroundColor = if (highlight) tc.lemon else tc.accentSoft,
+                contentColor = if (highlight) tc.lemonInk else tc.accentPrimary
+            )
+        }
+    }
+}
+
+@Composable
 private fun tasteFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = LocalTroveColors.current.accentPrimary,
     unfocusedBorderColor = LocalTroveColors.current.border,
@@ -1133,3 +1308,4 @@ private fun tasteFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = LocalTroveColors.current.accentPrimary,
     unfocusedLabelColor = LocalTroveColors.current.inkMuted
 )
+
