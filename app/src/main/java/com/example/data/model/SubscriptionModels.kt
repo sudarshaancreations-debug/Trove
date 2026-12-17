@@ -21,7 +21,7 @@ enum class TrovePlanTier(
 ) {
     FREE(
         key = "FREE",
-        displayName = "Trove Free",
+        displayName = "Saveyo Free",
         shortBadge = "Free",
         monthlyImportLimit = 10,
         monthlyQueryLimit = 5,
@@ -30,7 +30,7 @@ enum class TrovePlanTier(
     ),
     PLUS_MONTHLY(
         key = "PLUS_MONTHLY",
-        displayName = "Trove Plus Monthly",
+        displayName = "Saveyo Plus Monthly",
         shortBadge = "Plus",
         monthlyImportLimit = 120,
         monthlyQueryLimit = 60,
@@ -39,7 +39,7 @@ enum class TrovePlanTier(
     ),
     PLUS_YEARLY(
         key = "PLUS_YEARLY",
-        displayName = "Trove Plus Yearly",
+        displayName = "Saveyo Plus Yearly",
         shortBadge = "Plus Annual",
         monthlyImportLimit = 120,
         monthlyQueryLimit = 60,
@@ -128,7 +128,7 @@ object SubscriptionPolicy {
 
         if (quota.aiCallsUsedToday >= tier.dailyFairUseLimit) {
             return QuotaCheckResult.Blocked(
-                reason = "Daily fair-use limit reached (${quota.aiCallsUsedToday}/${tier.dailyFairUseLimit} AI calls today). Resets tomorrow${if (!tier.isPaid) " or upgrade to Trove Plus for 20/day." else "."}",
+                reason = "Daily fair-use limit reached (${quota.aiCallsUsedToday}/${tier.dailyFairUseLimit} AI calls today). Resets tomorrow${if (!tier.isPaid) " or upgrade to Saveyo Plus for 20/day." else "."}",
                 bucket = bucket,
                 planTier = tier
             )
@@ -138,7 +138,7 @@ object SubscriptionPolicy {
             AiQuotaBucket.IMPORT -> {
                 if (quota.aiImportsUsedThisMonth >= tier.monthlyImportLimit) {
                     QuotaCheckResult.Blocked(
-                        reason = "You've used all ${tier.monthlyImportLimit} monthly AI Imports on ${tier.displayName}. Upgrade to Trove Plus for 120 imports/month.",
+                        reason = "You've used all ${tier.monthlyImportLimit} monthly AI Imports on ${tier.displayName}. Upgrade to Saveyo Plus for 120 imports/month.",
                         bucket = bucket,
                         planTier = tier
                     )
@@ -148,7 +148,7 @@ object SubscriptionPolicy {
             AiQuotaBucket.QUERY -> {
                 if (quota.aiQueriesUsedThisMonth >= tier.monthlyQueryLimit) {
                     QuotaCheckResult.Blocked(
-                        reason = "You've used all ${tier.monthlyQueryLimit} monthly AI Insights & Searches on ${tier.displayName}. Upgrade to Trove Plus for 60/month.",
+                        reason = "You've used all ${tier.monthlyQueryLimit} monthly AI Insights & Searches on ${tier.displayName}. Upgrade to Saveyo Plus for 60/month.",
                         bucket = bucket,
                         planTier = tier
                     )

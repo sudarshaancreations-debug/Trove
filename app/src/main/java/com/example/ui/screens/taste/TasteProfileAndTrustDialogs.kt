@@ -564,10 +564,10 @@ fun ShareProfileQrDialog(
 ) {
     val context = LocalContext.current
     val tc = LocalTroveColors.current
-    val cleanHandle = profilePrefs.handle.removePrefix("@").ifBlank { "trove_foodie" }
-    val shareLink = "https://trove.tasteclub/foodie/$cleanHandle"
+    val cleanHandle = profilePrefs.handle.removePrefix("@").ifBlank { "saveyo_foodie" }
+    val shareLink = "https://saveyo.tasteclub/foodie/$cleanHandle"
     val shareMessage = buildString {
-        appendLine("Follow my unfiltered food trail on Trove Taste Club (@$cleanHandle):")
+        appendLine("Follow my unfiltered food trail on Saveyo Taste Club (@$cleanHandle):")
         appendLine(shareLink)
         if (profilePrefs.favGoToPlace.isNotBlank()) {
             appendLine("My go-to order: ${profilePrefs.favGoToDish.ifBlank { "House special" }} at ${profilePrefs.favGoToPlace}")
@@ -985,8 +985,8 @@ fun FindFriendsInviteDialog(
                                 onInviteShared()
                                 shareTextExport(
                                     context,
-                                    "Invite to Trove Taste Club",
-                                    "Join me (@${handle.removePrefix("@")}) on Trove Taste Club — rank restaurants in $city with quick this-or-that picks instead of fake 4.2-star reviews!"
+                                    "Invite to Saveyo Taste Club",
+                                    "Join me (@${handle.removePrefix("@")}) on Saveyo Taste Club — rank restaurants in $city with quick this-or-that picks instead of fake 4.2-star reviews!"
                                 )
                             },
                             modifier = Modifier.fillMaxWidth().testTag("invite_friends_cta_button")

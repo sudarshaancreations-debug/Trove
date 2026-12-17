@@ -261,7 +261,7 @@ fun SaveFromImporterDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Share a Reel straight to Trove",
+                                        text = "Share a Reel straight to Saveyo",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = tc.accentPrimary,
                                         fontWeight = FontWeight.Bold
@@ -269,7 +269,7 @@ fun SaveFromImporterDialog(
                                     StatusPill(text = "2 STEPS", backgroundColor = tc.lemon, contentColor = tc.lemonInk)
                                 }
                                 Text(
-                                    text = "1. On any food Reel or post, tap Share -> select Trove from Android's share sheet.\n2. Or paste the caption / pick a screenshot below to extract every restaurant mentioned.",
+                                    text = "1. On any food Reel or post, tap Share -> select Saveyo from Android's share sheet.\n2. Or paste the caption / pick a screenshot below to extract every restaurant mentioned.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tc.inkPrimary
                                 )

@@ -209,7 +209,7 @@ fun TrovePlansDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Trove Plans & Limits",
+                            text = "Saveyo Plans & Limits",
                             style = MaterialTheme.typography.headlineSmall,
                             color = tc.inkPrimary,
                             fontWeight = FontWeight.Bold
@@ -385,7 +385,7 @@ fun TrovePlansDialog(
                     promoSubLabel = yearlyOffer?.introOrTrialLabel,
                     badge = if (currentTier == TrovePlanTier.PLUS_YEARLY) "CURRENT PLAN" else "SAVE 42%",
                     perks = listOf(
-                        "Everything in Trove Plus Monthly at best annual value",
+                        "Everything in Saveyo Plus Monthly at best annual value",
                         "120 AI imports + 60 AI insights every single month",
                         "20 AI calls/day fair-use protection"
                     ),

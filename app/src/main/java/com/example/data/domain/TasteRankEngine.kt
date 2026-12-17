@@ -474,7 +474,7 @@ object TasteRankEngine {
                     .ifBlank { "foodie" }
                 com.example.data.model.TasteTwinSummary(
                     userId = uid,
-                    authorName = primary.authorName.ifBlank { "Trove Foodie" },
+                    authorName = primary.authorName.ifBlank { "Saveyo Foodie" },
                     handle = handle,
                     city = com.example.data.model.normalizeClinkCity(primary.city).ifBlank { "Bangalore" },
                     overallMatchPercent = overall.matchPercent,

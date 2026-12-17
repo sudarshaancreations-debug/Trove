@@ -160,7 +160,7 @@ class TasteClubViewModel(
                     if (alsoPublishToFeed && spot.visitStatus == FoodVisitStatus.BEEN.key) {
                         val feedPost = CommunityTastePost(
                             userId = currentUserId,
-                            authorName = authorDisplayName.ifBlank { "Trove Foodie" },
+                            authorName = authorDisplayName.ifBlank { "Saveyo Foodie" },
                             restaurantName = spotToSave.restaurantName,
                             city = spotToSave.city,
                             cuisine = spotToSave.cuisine,

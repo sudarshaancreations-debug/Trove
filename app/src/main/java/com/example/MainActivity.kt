@@ -518,7 +518,7 @@ private fun TroveAuthenticatedShell(
                                 )
                                 Spacer(Modifier.height(12.dp))
                                 Text(
-                                    text = "Syncing your Trove workspace...",
+                                    text = "Syncing your Saveyo workspace...",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = tc.inkPrimary,
                                     fontWeight = FontWeight.Medium

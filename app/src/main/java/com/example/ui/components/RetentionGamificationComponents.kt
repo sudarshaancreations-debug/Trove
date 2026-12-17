@@ -732,7 +732,7 @@ fun WeeklyLeaderboardDialog(
                 Button(
                     onClick = {
                         val shareMsg = buildString {
-                            append("I'm ranked #$myRankIndex on Trove's Weekly Club Leaderboard")
+                            append("I'm ranked #$myRankIndex on Saveyo's Weekly Club Leaderboard")
                             if (selfEntry != null) {
                                 append(" with ${selfEntry.xp} XP and a ${selfEntry.streakDays}-day streak!")
                             } else {
@@ -1010,7 +1010,7 @@ fun WeeklyProofAndShareDialog(
                     OutlinedButton(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("Trove Weekly Proof", proof.shareSummaryText))
+                            cm?.setPrimaryClip(ClipData.newPlainText("Saveyo Weekly Proof", proof.shareSummaryText))
                             copiedFeedback = true
                         },
                         shape = RoundedCornerShape(50),

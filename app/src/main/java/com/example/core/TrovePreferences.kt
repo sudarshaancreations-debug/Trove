@@ -51,7 +51,7 @@ object TrovePreferences {
             .lowercase()
             .replace(Regex("[^a-z0-9]+"), "_")
             .trim('_')
-            .ifBlank { "trove_foodie" } + "_eats"
+            .ifBlank { "saveyo_foodie" } + "_eats"
         val blockedEntries = prefs.getStringSet(KEY_TASTE_BLOCKED, emptySet()).orEmpty()
         val blockedMap = buildMap {
             blockedEntries.forEach { entry ->

@@ -462,7 +462,7 @@ fun TasteFeedTab(
                             Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = post.authorName.ifBlank { "Trove Foodie" },
+                                    text = post.authorName.ifBlank { "Saveyo Foodie" },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = tc.inkPrimary,
                                     fontWeight = FontWeight.Bold

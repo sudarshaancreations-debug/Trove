@@ -122,7 +122,7 @@ fun ProfileScreen(
             TroveNotificationHelper.postNotification(
                 context = context,
                 notificationId = 1001,
-                title = "Trove Alerts Enabled",
+                title = "Saveyo Alerts Enabled",
                 body = "You'll receive local alerts for upcoming calendar plans and monthly spending limits."
             )
         } else {
@@ -306,7 +306,7 @@ fun ProfileScreen(
                                     TroveNotificationHelper.postNotification(
                                         context = context,
                                         notificationId = 1001,
-                                        title = "Trove Alerts Enabled",
+                                        title = "Saveyo Alerts Enabled",
                                         body = "You'll receive local alerts for upcoming calendar plans and monthly spending limits."
                                     )
                                 }
@@ -352,7 +352,7 @@ fun ProfileScreen(
                     subtitle = "${state.savedItems.size} saved items · ${state.expenses.size} expenses",
                     onClick = {
                         val json = onBuildExportJson()
-                        shareTextExport(context, "Trove Data Export", json)
+                        shareTextExport(context, "Saveyo Data Export", json)
                     },
                     testTag = "profile_export_row"
                 )
@@ -361,7 +361,7 @@ fun ProfileScreen(
                 ProfileRowItem(
                     icon = Icons.AutoMirrored.Filled.HelpOutline,
                     title = "Help & Privacy Safeguards",
-                    subtitle = "How Trove handles estimates, discounts & permissions",
+                    subtitle = "How Saveyo handles estimates, discounts & permissions",
                     onClick = { showHelpDialog = true },
                     testTag = "profile_help_row"
                 )
@@ -557,7 +557,7 @@ fun ProfileScreen(
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
-            title = { Text("Trove Safeguards & Help", color = tc.inkPrimary) },
+            title = { Text("Saveyo Safeguards & Help", color = tc.inkPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("• Financial estimates are user-tracked projections, never verified bank balances.", style = MaterialTheme.typography.bodySmall, color = tc.inkPrimary)

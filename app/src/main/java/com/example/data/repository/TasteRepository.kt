@@ -421,7 +421,7 @@ class TasteRepository(
             path = docRef.path
             val comment = TasteComment(
                 userId = uid,
-                authorName = authorName.ifBlank { "Trove Foodie" },
+                authorName = authorName.ifBlank { "Saveyo Foodie" },
                 text = cleaned
             )
             docRef.set(comment.toCreateMap(uid)).await()

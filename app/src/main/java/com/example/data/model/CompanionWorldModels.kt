@@ -204,11 +204,11 @@ object CompanionProgressEngine {
 
         val nameLabel = displayName.ifBlank { "Explorer" }
         val shareText = buildString {
-            appendLine("$nameLabel's Weekly Trove Proof ✨")
+            appendLine("$nameLabel's Weekly Saveyo Proof ✨")
             appendLine("Companion: ${streak.preset.companionName} (${stage.levelLabel} · ${stage.title})")
             appendLine("Streak: ${streak.currentStreakDays} days | Weekly Mastery: $rawMastery/100 (+$deltaPct% WoW)")
             appendLine("Taste Club: $rankedSpotsCount ranked spots | Budget Health: $budgetDisciplinePct%")
-            append("Track honest food ranks & money rhythm on Trove.")
+            append("Track honest food ranks & money rhythm on Saveyo.")
         }
 
         return WeeklyImprovementProof(

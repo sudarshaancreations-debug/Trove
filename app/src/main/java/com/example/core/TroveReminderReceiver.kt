@@ -8,9 +8,9 @@ class TroveReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 4100)
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Trove Reminder" }
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Saveyo Reminder" }
         val body = intent.getStringExtra(EXTRA_BODY).orEmpty().ifBlank {
-            "Check your upcoming Trove plan or recurring bill."
+            "Check your upcoming Saveyo plan or recurring bill."
         }
         TroveNotificationHelper.postNotification(
             context = context,

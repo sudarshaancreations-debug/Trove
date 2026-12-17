@@ -1575,7 +1575,7 @@ fun AddCardVariantDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Only bank name, card variant, and type are saved. Trove NEVER asks for card numbers, CVV, PIN, or OTP.",
+                    text = "Only bank name, card variant, and type are saved. Saveyo NEVER asks for card numbers, CVV, PIN, or OTP.",
                     style = MaterialTheme.typography.labelSmall,
                     color = SageSuccess
                 )

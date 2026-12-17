@@ -932,7 +932,7 @@ private fun SavedItemDetailView(
                                 planned = true,
                                 linkedItemId = item.id,
                                 merchantName = item.merchantName,
-                                note = "Planned from Trove collection"
+                                note = "Planned from Saveyo collection"
                             )
                         )
                     },
@@ -1139,7 +1139,7 @@ private fun SavedItemDetailView(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = RoyalAmethyst, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Trove AI Plan", style = MaterialTheme.typography.titleMedium, color = DeepPlum)
+                            Text("Saveyo AI Plan", style = MaterialTheme.typography.titleMedium, color = DeepPlum)
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(categoryActionState.data, style = MaterialTheme.typography.bodySmall, color = DeepPlum)

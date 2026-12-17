@@ -276,7 +276,7 @@ data class CommunityTastePost(
 
     fun toCreateMap(uid: String): Map<String, Any> = mapOf(
         "userId" to uid,
-        "authorName" to authorName.trim().ifBlank { "Trove Foodie" }.take(80),
+        "authorName" to authorName.trim().ifBlank { "Saveyo Foodie" }.take(80),
         "restaurantName" to restaurantName.trim().ifBlank { "Food Spot" }.take(100),
         "city" to city.trim().ifBlank { "Bengaluru" }.take(60),
         "cuisine" to cuisine.trim().ifBlank { "Other" }.take(40),
@@ -306,7 +306,7 @@ data class TasteComment(
 ) {
     fun toCreateMap(uid: String): Map<String, Any> = mapOf(
         "userId" to uid,
-        "authorName" to authorName.trim().ifBlank { "Trove Foodie" }.take(80),
+        "authorName" to authorName.trim().ifBlank { "Saveyo Foodie" }.take(80),
         "text" to text.trim().take(240),
         "createdAt" to FieldValue.serverTimestamp()
     )

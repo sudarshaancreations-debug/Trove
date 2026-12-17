@@ -522,7 +522,7 @@ fun FoodPinMapTab(
                         AsyncImage(
                             model = ImageRequest.Builder(context)
                                 .data(tileUrl)
-                                .addHeader("User-Agent", "TroveAndroidApp/1.0")
+                                .addHeader("User-Agent", "SaveyoAndroidApp/1.0")
                                 .crossfade(false)
                                 .build(),
                             contentDescription = null,

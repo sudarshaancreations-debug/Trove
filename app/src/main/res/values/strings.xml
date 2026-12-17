@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">Trove</string>
+    <string name="app_name">Saveyo</string>
 
     <!-- Auth Navigation & Branding -->
-    <string name="auth_brand_title">TROVE</string>
+    <string name="auth_brand_title">SAVEYO</string>
     <string name="auth_brand_tagline">Save · Analyze · Organize · Plan · Afford</string>
     <string name="auth_tab_login">Sign In</string>
     <string name="auth_tab_register">Create Account</string>
@@ -13,12 +13,12 @@
     <string name="auth_login_cta">Sign in with Google</string>
     <string name="auth_login_loading">Signing in…</string>
     <string name="auth_checking_session">Checking session…</string>
-    <string name="auth_login_switch_prompt">New to Trove?</string>
+    <string name="auth_login_switch_prompt">New to Saveyo?</string>
     <string name="auth_login_switch_action">Create an account</string>
     <string name="auth_login_security_note">Secured by Firebase Auth &amp; Google Sign-In. Per-account private cloud sync — no card numbers or bank passwords ever requested.</string>
 
     <!-- Registration Screen -->
-    <string name="auth_register_heading">Create your Trove account</string>
+    <string name="auth_register_heading">Create your Saveyo account</string>
     <string name="auth_register_subheading">Personalize your lifestyle &amp; budget profile, then complete setup with Google Sign-In.</string>
     <string name="auth_register_name_label">Full Name</string>
     <string name="auth_register_name_placeholder">e.g., Aarav Sharma</string>
@@ -28,7 +28,7 @@
     <string name="auth_register_budget_label">Monthly Lifestyle Budget Limit</string>
     <string name="auth_register_budget_placeholder">e.g., 20000</string>
     <string name="auth_register_tone_label">AI Spending Style</string>
-    <string name="auth_register_terms_text">I understand Trove stores my profile privately in my Firebase account and never asks for bank passwords, CVV, or card numbers.</string>
+    <string name="auth_register_terms_text">I understand Saveyo stores my profile privately in my Firebase account and never asks for bank passwords, CVV, or card numbers.</string>
     <string name="auth_register_cta">Create Account with Google</string>
     <string name="auth_register_loading">Creating account…</string>
     <string name="auth_register_switch_prompt">Already have an account?</string>

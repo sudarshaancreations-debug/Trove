@@ -195,7 +195,7 @@ fun TroveNavigationRail(
         ) {
             Icon(
                 imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = "Trove",
+                contentDescription = "Saveyo",
                 tint = tc.accentPrimary,
                 modifier = Modifier.size(28.dp)
             )

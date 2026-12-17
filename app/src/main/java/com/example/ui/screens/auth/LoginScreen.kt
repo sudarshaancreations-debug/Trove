@@ -196,7 +196,7 @@ fun LoginContent(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_botanical_hero_1795963329988),
-                contentDescription = "Trove botanical editorial illustration",
+                contentDescription = "Saveyo botanical editorial illustration",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )

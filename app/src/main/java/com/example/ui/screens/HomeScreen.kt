@@ -306,7 +306,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = "Ask Trove AI",
+                                    contentDescription = "Ask Saveyo AI",
                                     tint = RoyalAmethyst
                                 )
                             }
@@ -522,7 +522,7 @@ fun HomeScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_botanical_hero_1795963329988),
-                    contentDescription = "Trove lifestyle hero artwork",
+                    contentDescription = "Saveyo lifestyle hero artwork",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -749,7 +749,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Tap + Add to paste an Instagram link, caption, or screenshot — Trove AI will organize it automatically.",
+                        text = "Tap + Add to paste an Instagram link, caption, or screenshot — Saveyo AI will organize it automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedPlum
                     )

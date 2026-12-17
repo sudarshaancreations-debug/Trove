@@ -30,8 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private const val DEMO_USERNAME = "test@trove.local"
-private const val DEMO_PASSWORD = "trove-demo-123"
+private const val DEMO_USERNAME = "test@saveyo.local"
+private const val DEMO_PASSWORD = "saveyo-demo-123"
 
 private enum class DemoTab(val label: String) { Home("Home"), Collections("Collections"), Spending("Spending"), Profile("Profile") }
 
@@ -55,7 +55,7 @@ private fun DemoSignIn(onSuccess: () -> Unit) {
         modifier = Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("TROVE", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        Text("SAVEYO", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
         Text("Local emulator demo mode", style = MaterialTheme.typography.titleLarge)
         Text("Firebase is not configured in this build. Use the test account below to try the core flow locally.")
         OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(), label = { Text("Username") })
@@ -87,7 +87,7 @@ private fun DemoWorkspace() {
         } }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Trove demo workspace", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Saveyo demo workspace", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             when (tab) {
                 DemoTab.Home -> {
                     Text("Your local demo dashboard.")

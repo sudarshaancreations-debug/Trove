@@ -108,7 +108,7 @@ fun shareExportedData(context: Context, title: String, content: String) {
         putExtra(Intent.EXTRA_TEXT, content)
     }
     try {
-        context.startActivity(Intent.createChooser(shareIntent, "Export Trove Data"))
+        context.startActivity(Intent.createChooser(shareIntent, "Export Saveyo Data"))
     } catch (_: Exception) {
         Toast.makeText(context, "Unable to share exported data", Toast.LENGTH_SHORT).show()
     }

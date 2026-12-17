@@ -198,7 +198,7 @@ fun QuickImportOnboardingStrip(
                         Icon(Icons.Filled.Movie, contentDescription = null, tint = tc.accentPrimary, modifier = Modifier.size(18.dp))
                     }
                     Text(
-                        text = "Saw it on Insta? Send it to Trove",
+                        text = "Saw it on Insta? Send it to Saveyo",
                         style = MaterialTheme.typography.titleSmall,
                         color = tc.inkPrimary,
                         fontWeight = FontWeight.Bold,

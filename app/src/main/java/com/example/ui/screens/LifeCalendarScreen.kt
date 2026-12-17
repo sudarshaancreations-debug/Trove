@@ -378,7 +378,7 @@ fun LifeCalendarScreen(
                                                         discountAmount = 0.0,
                                                         finalAmount = plan.estimatedCost,
                                                         planned = true,
-                                                        note = "Generated via Trove AI Plan Studio"
+                                                        note = "Generated via Saveyo AI Plan Studio"
                                                     )
                                                 )
                                             },

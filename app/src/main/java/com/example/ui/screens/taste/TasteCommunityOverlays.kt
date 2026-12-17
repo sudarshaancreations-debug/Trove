@@ -178,7 +178,7 @@ fun FoodieProfileDialog(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = targetName.ifBlank { "Trove Foodie" },
+                                text = targetName.ifBlank { "Saveyo Foodie" },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = tc.inkPrimary,
                                 fontWeight = FontWeight.Bold

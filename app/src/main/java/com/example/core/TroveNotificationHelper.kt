@@ -24,7 +24,7 @@ import java.util.Locale
 object TroveNotificationHelper {
 
     private const val CHANNEL_ID = "trove_reminders"
-    private const val CHANNEL_NAME = "Trove Plans & Budget Alerts"
+    private const val CHANNEL_NAME = "Saveyo Plans & Budget Alerts"
     private const val CHANNEL_DESC = "Local reminders for upcoming life calendar plans, bills, and monthly spending thresholds."
     private const val WINDOW_LENGTH_MS = 15L * 60L * 1000L
 
@@ -99,7 +99,7 @@ object TroveNotificationHelper {
             context = context,
             requestCode = requestCode,
             triggerAtMillis = triggerAtMillis,
-            title = "Upcoming Trove Plan: ${event.title}",
+            title = "Upcoming Saveyo Plan: ${event.title}",
             body = "Scheduled for ${event.dateIso}${if (event.timeSlot.isNotBlank()) " (${event.timeSlot})" else ""}$locationNote$costNote"
         )
     }
